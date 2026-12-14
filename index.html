@@ -1,0 +1,1615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Photosynthesis Interactive</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Nunito:wght@600;700;800&family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+    --ink: #1B4332;
+    --ink-soft: #2D6A4F;
+    --emerald: #2D6A4F;
+    --glass-bg: rgba(255, 255, 255, 0.84);
+    --glass-border: rgba(255, 255, 255, 0.92);
+    --ui-font: 'Nunito', sans-serif;
+    --display-font: 'Quicksand', sans-serif;
+    --code-font: 'JetBrains Mono', monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+body, html { width: 100vw; height: 100vh; overflow: hidden; font-family: var(--ui-font); background-color: #E8F8F5; color: var(--ink); }
+#world { position: relative; width: 100vw; height: 100vh; background: linear-gradient(180deg, #E8F8F5 0%, #D8F3DC 52%, #B7E4C7 100%); overflow: hidden; }
+#camera-rig { position: absolute; inset: 0; width: 100vw; height: 100vh; transform-origin: 50% 50%; transition: transform 1.8s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.95s ease; will-change: transform, opacity; }
+#world.cinematic-active #camera-rig { opacity: 0; pointer-events: none; }
+.game-ui-layer { transition: opacity 0.6s ease; }
+#world.cinematic-active .game-ui-layer { opacity: 0 !important; pointer-events: none !important; }
+#forest-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+#platform-stage { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+#game-title { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); font-family: var(--display-font); font-size: 1.45rem; font-weight: 700; letter-spacing: 0.04em; color: var(--ink); background: var(--glass-bg); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1.5px solid var(--glass-border); border-radius: 999px; box-shadow: 0 10px 28px rgba(27, 67, 50, 0.12); padding: 9px 28px; z-index: 60; pointer-events: none; white-space: nowrap; }
+.draggable { cursor: grab; position: absolute; touch-action: none; }
+.draggable:active { cursor: grabbing; }
+.entity-svg { width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.sun-entity { width: 146px; height: 146px; display: flex; justify-content: center; align-items: center; z-index: 50; filter: drop-shadow(0 0 22px rgba(255, 213, 79, 0.85)); transition: transform 0.14s ease; }
+.sun-entity:hover { transform: scale(1.04); }
+.sun-label { position: absolute; font-family: var(--display-font); font-weight: 700; color: #78350F; font-size: 0.95rem; letter-spacing: 0.06em; pointer-events: none; }
+.cloud-entity { width: 210px; height: 120px; z-index: 30; display: flex; justify-content: center; align-items: center; filter: drop-shadow(0 12px 18px rgba(45, 106, 79, 0.14)); transition: transform 0.14s ease; }
+.cloud-entity:hover { transform: scale(1.03); }
+.cloud-label { position: absolute; top: 56%; transform: translateY(-50%); font-family: var(--display-font); font-weight: 700; color: #40916C; font-size: 0.9rem; letter-spacing: 0.06em; pointer-events: none; }
+/* FIX: no translateX(-50%) here, so offsetLeft is the real left edge and the beam/zoom math lines up with the plant */
+#plant-container { position: absolute; bottom: 13.5vh; left: calc(50% - 105px); width: 210px; height: 285px; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; transition: filter 0.45s ease; pointer-events: none; }
+.plant-shadowed { filter: brightness(0.62) saturate(0.75); }
+#plant-svg { width: 210px; height: 285px; overflow: visible; }
+#floating-indicators { position: absolute; bottom: calc(13.5vh + 284px); left: 50%; transform: translateX(-50%); display: flex; gap: 10px; z-index: 45; pointer-events: none; }
+.product-pill { display: flex; align-items: center; gap: 7px; padding: 7px 14px; font-family: var(--ui-font); font-size: 0.82rem; font-weight: 800; background: var(--glass-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: var(--ink-soft); border: 1.5px solid var(--glass-border); border-radius: 999px; box-shadow: 0 8px 20px rgba(27, 67, 50, 0.12); animation: pillBob 3.4s ease-in-out infinite; transition: all 0.35s ease; white-space: nowrap; }
+.product-pill:nth-child(2) { animation-delay: 0.6s; }
+.product-pill:nth-child(3) { animation-delay: 1.2s; }
+.product-pill.unlocked { background: rgba(216, 243, 220, 0.95); color: var(--ink); border-color: #74C69D; box-shadow: 0 8px 22px rgba(64, 145, 108, 0.22); }
+.pill-dot { width: 9px; height: 9px; border-radius: 50%; background: #95D5B2; }
+.product-pill.unlocked .pill-dot { background: #2D6A4F; }
+@keyframes pillBob { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-6px); } }
+#beamCanvas { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 25; }
+#particle-layer { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 40; }
+.orb-particle { position: absolute; display: flex; align-items: center; gap: 7px; opacity: 0; animation: orbFloat 3s ease-out forwards; }
+.orb-core { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #FFFDE7, #FFD54F 65%, #FFB300 100%); box-shadow: 0 0 12px rgba(255, 213, 79, 0.85); flex-shrink: 0; }
+.orb-core.oxygen-orb { background: radial-gradient(circle at 35% 35%, #ECFEFF, #22D3EE 65%, #0891B2 100%); box-shadow: 0 0 12px rgba(34, 211, 238, 0.85); }
+.orb-core.glucose-orb { background: radial-gradient(circle at 35% 35%, #FEFCE8, #FACC15 65%, #D97706 100%); box-shadow: 0 0 12px rgba(250, 204, 21, 0.85); }
+.orb-core.water-orb { background: radial-gradient(circle at 35% 35%, #EFF6FF, #60A5FA 65%, #2563EB 100%); box-shadow: 0 0 12px rgba(96, 165, 250, 0.85); }
+.orb-tag { font-family: var(--ui-font); font-size: 0.78rem; font-weight: 800; color: var(--ink); background: rgba(255, 255, 255, 0.9); border: 1px solid rgba(255, 255, 255, 0.95); border-radius: 999px; padding: 3px 10px; box-shadow: 0 4px 12px rgba(27, 67, 50, 0.14); white-space: nowrap; }
+@keyframes orbFloat { 0% { transform: translateY(0) scale(0.75); opacity: 0; } 18% { opacity: 1; transform: translateY(-22px) scale(1); } 82% { opacity: 0.95; transform: translateY(-108px) scale(1); } 100% { transform: translateY(-148px) scale(0.9); opacity: 0; } }
+#exchange-board { top: 86px; left: 20px; width: 340px; background: var(--glass-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1.5px solid var(--glass-border); border-radius: 22px; box-shadow: 0 14px 34px rgba(27, 67, 50, 0.13); z-index: 65; display: flex; flex-direction: column; overflow: hidden; }
+#board-header { background: rgba(216, 243, 220, 0.75); font-family: var(--display-font); font-size: 0.96rem; font-weight: 700; color: var(--ink); padding: 11px 16px; border-bottom: 1px solid rgba(116, 198, 157, 0.35); display: flex; justify-content: space-between; align-items: center; cursor: grab; }
+#board-header:active { cursor: grabbing; }
+#progress-label { background: var(--emerald); color: #FFFFFF; font-family: var(--ui-font); font-size: 0.76rem; font-weight: 800; padding: 2px 10px; border-radius: 999px; }
+#board-content { padding: 14px; display: flex; flex-direction: column; gap: 10px; cursor: default; }
+#exchange-list { display: flex; flex-direction: column; gap: 8px; }
+.exchange-item { background: rgba(255, 255, 255, 0.78); border: 1px solid rgba(149, 213, 178, 0.55); border-radius: 14px; padding: 9px 12px; font-size: 0.82rem; font-weight: 700; color: var(--ink); line-height: 1.45; }
+.exchange-blank { display: inline-block; min-width: 76px; border-bottom: 2px dashed #D95D39; color: #D95D39; font-weight: 800; text-align: center; padding: 0 4px; }
+.exchange-filled { display: inline-block; color: #FFFFFF; background: #2D6A4F; padding: 1px 9px; border-radius: 999px; font-weight: 800; }
+#replay-full-btn { display: none; margin-top: 2px; padding: 10px 14px; font-family: var(--ui-font); font-size: 0.82rem; font-weight: 800; color: #FFFFFF; background: linear-gradient(135deg, #40916C 0%, #2D6A4F 100%); border: none; border-radius: 999px; box-shadow: 0 6px 16px rgba(45, 106, 79, 0.25); cursor: pointer; transition: transform 0.15s ease; }
+#replay-full-btn:hover { transform: scale(1.02); }
+#replay-full-btn.visible { display: block; }
+#chatbox-panel { top: 150px; right: 20px; width: 305px; background: var(--glass-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1.5px solid var(--glass-border); border-radius: 22px; box-shadow: 0 14px 34px rgba(27, 67, 50, 0.14); z-index: 90; display: flex; flex-direction: column; overflow: hidden; }
+#chat-header { background: linear-gradient(135deg, #52B788 0%, #40916C 100%); color: #FFFFFF; padding: 11px 16px; font-family: var(--display-font); font-size: 0.96rem; font-weight: 700; display: flex; justify-content: space-between; align-items: center; cursor: grab; }
+#chat-header:active { cursor: grabbing; }
+#chat-count-badge { background: rgba(255, 255, 255, 0.25); color: #FFFFFF; font-family: var(--ui-font); font-size: 0.76rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; }
+#chat-body { padding: 12px; display: flex; flex-direction: column; gap: 9px; cursor: default; }
+#chat-messages { height: 168px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; user-select: text; }
+.chat-msg { padding: 8px 12px; font-size: 0.81rem; font-weight: 700; line-height: 1.4; max-width: 92%; border-radius: 15px; }
+.chat-msg.bot { background: rgba(216, 243, 220, 0.85); color: var(--ink); align-self: flex-start; border-bottom-left-radius: 4px; }
+.chat-msg.user { background: #40916C; color: #FFFFFF; align-self: flex-end; border-bottom-right-radius: 4px; }
+#chat-form { display: flex; gap: 6px; }
+#chat-input { flex: 1; padding: 8px 13px; border: 1.5px solid rgba(116, 198, 157, 0.65); border-radius: 999px; font-family: var(--ui-font); font-size: 0.82rem; font-weight: 700; color: var(--ink); background: rgba(255, 255, 255, 0.92); outline: none; user-select: text; }
+#chat-input:focus { border-color: #2D6A4F; background: #FFFFFF; }
+#chat-send { padding: 8px 15px; background: var(--emerald); color: #FFFFFF; border: none; border-radius: 999px; font-family: var(--ui-font); font-size: 0.8rem; font-weight: 800; cursor: pointer; transition: background 0.2s ease; }
+#chat-send:hover { background: #1B4332; }
+/* NEW: chat lock while a cloud blocks the sun */
+#chat-lock-note { display: none; padding: 7px 12px; border-radius: 12px; background: rgba(254, 243, 199, 0.95); border: 1px solid #F59E0B; color: #78350F; font-size: 0.76rem; font-weight: 800; line-height: 1.35; }
+#chatbox-panel.locked #chat-lock-note { display: block; }
+#chatbox-panel.locked #chat-input, #chatbox-panel.locked #chat-send { opacity: 0.5; cursor: not-allowed; }
+#cinematic-stage { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 200; opacity: 0; pointer-events: none; transform: scale(0.95); transition: opacity 1.1s ease 0.2s, transform 1.8s cubic-bezier(0.22, 1, 0.36, 1); background: linear-gradient(180deg, #F0FDF4 0%, #DCFCE7 100%); overflow: hidden; }
+#world.cinematic-active #cinematic-stage { opacity: 1; pointer-events: auto; transform: scale(1); }
+#cine-scene-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* NEW: controls container (Pause + Exit) */
+#cine-controls { position: absolute; top: 18px; right: 20px; display: flex; gap: 10px; z-index: 230; }
+#cine-speed-btn, #cine-pause-btn, #cine-exit-btn { padding: 9px 18px; font-family: var(--ui-font); font-size: 0.84rem; font-weight: 800; color: #FFFFFF; border: none; border-radius: 999px; cursor: pointer; transition: transform 0.15s ease; }
+#cine-speed-btn { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28); min-width: 108px; }
+#cine-speed-btn.slow { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); box-shadow: 0 8px 20px rgba(217, 119, 6, 0.3); }
+#cine-pause-btn { background: linear-gradient(135deg, #40916C 0%, #2D6A4F 100%); box-shadow: 0 8px 20px rgba(45, 106, 79, 0.28); }
+#cine-exit-btn { background: linear-gradient(135deg, #F07A5F 0%, #D95D39 100%); box-shadow: 0 8px 20px rgba(217, 93, 57, 0.28); }
+#cine-speed-btn:hover, #cine-pause-btn:hover, #cine-exit-btn:hover { transform: scale(1.04); }
+#cine-hud { position: absolute; top: 16px; left: 16px; width: min(445px, 42vw); background: rgba(255, 255, 255, 0.22); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); border: 1.5px solid rgba(255, 255, 255, 0.55); border-radius: 22px; box-shadow: 0 10px 28px rgba(27, 67, 50, 0.10); text-shadow: 0 0 6px rgba(255,255,255,0.95), 0 0 2px rgba(255,255,255,0.95); padding: 13px 18px; color: var(--ink); z-index: 225; text-align: left; }
+#cine-hud-top-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
+#cine-hud-tag { display: inline-block; background: rgba(216, 243, 220, 0.55); color: var(--emerald); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; padding: 3px 10px; border-radius: 999px; }
+#cinematic-stage.paused #cine-hud-tag { background: #FEF3C7; color: #92400E; }
+#cinematic-stage.paused #cine-hud-tag::after { content: ' \2022  PAUSED'; }
+#cine-hud:hover { background: rgba(255, 255, 255, 0.5); }
+#cine-hud-header { font-family: var(--display-font); font-size: 1.04rem; font-weight: 700; color: var(--ink); }
+#cine-hud-text { font-size: 0.82rem; font-weight: 700; line-height: 1.38; color: var(--ink-soft); }
+#cine-hud-equation { display: inline-block; margin-top: 6px; padding: 4px 11px; background: rgba(216, 243, 220, 0.5); border-radius: 999px; font-family: var(--code-font); font-size: 0.75rem; font-weight: 700; color: var(--emerald); }
+#cine-stage-dots { display: none; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+#cine-stage-dots.visible { display: flex; }
+.stage-dot-btn { padding: 3px 10px; border: 1px solid rgba(116, 198, 157, 0.65); border-radius: 999px; background: rgba(255, 255, 255, 0.45); color: var(--ink); font-family: var(--ui-font); font-size: 0.72rem; font-weight: 800; cursor: pointer; transition: all 0.2s ease; }
+.stage-dot-btn.active { background: var(--emerald); color: #FFFFFF; border-color: var(--emerald); }
+#cine-progress-track { width: 100%; height: 6px; background: rgba(116, 198, 157, 0.28); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+#cine-progress-bar { width: 0%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #40916C, #74C69D); }
+#cinematic-stage.paused #cine-progress-bar { background: linear-gradient(90deg, #F59E0B, #FCD34D); }
+.cine-layer { transition: opacity 0.85s ease, filter 0.85s ease; }
+.cine-dim { opacity: 0.16 !important; filter: grayscale(0.75); }
+.cine-highlight-box { opacity: 0; transition: opacity 0.6s ease; pointer-events: none; }
+.cine-highlight-box.active { opacity: 1; }
+@keyframes reticlePulse { 0%, 100% { stroke-opacity: 1; stroke-width: 3.5; } 50% { stroke-opacity: 0.35; stroke-width: 6; } }
+@keyframes dashFlowForward { to { stroke-dashoffset: -48; } }
+@keyframes sunRotateSlow { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+@keyframes photonTravel { 0% { transform: translate(0px, 0px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translate(235px, 145px); opacity: 0; } }
+@keyframes rootWaterAscend { 0% { transform: translate(0px, 24px); opacity: 0; } 20% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translate(0px, -28px); opacity: 0; } }
+@keyframes xylemColumnRise { 0% { transform: translateY(130px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(-130px); opacity: 0; } }
+@keyframes phloemColumnDescend { 0% { transform: translateY(-130px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(130px); opacity: 0; } }
+@keyframes co2EnterCell { 0% { transform: translate(0px, 72px); opacity: 0; } 20% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translate(0px, -78px); opacity: 0; } }
+@keyframes oxygenExitLeaf { 0% { transform: translate(0px, 0px); opacity: 0; } 18% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translate(-22px, -120px); opacity: 0; } }
+@keyframes vaporExitLeaf { 0% { transform: translate(0px, 0px); opacity: 0; } 18% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translate(22px, -115px); opacity: 0; } }
+@keyframes reactorFlash { 0%, 100% { transform: scale(0.95); opacity: 0.65; } 50% { transform: scale(1.1); opacity: 1; } }
+@keyframes guardOpenClose { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(1.28); } }
+.anim-reticle { animation: reticlePulse 1.5s ease-in-out infinite; }
+.anim-flow-line { stroke-dasharray: 12 9; animation: dashFlowForward 1.6s linear infinite; }
+.anim-sun-gear { transform-origin: 605px 115px; animation: sunRotateSlow 32s linear infinite; }
+.anim-photon-move { animation: photonTravel 3.8s ease-in-out infinite; }
+.d-1 { animation-delay: 1.25s; }
+.d-2 { animation-delay: 2.5s; }
+.anim-root-h2o { animation: rootWaterAscend 3.5s ease-in-out infinite; }
+.anim-xylem-h2o { animation: xylemColumnRise 4.2s ease-in-out infinite; }
+.anim-phloem-sugar { animation: phloemColumnDescend 4.4s ease-in-out infinite; }
+.anim-co2-in { animation: co2EnterCell 3.9s ease-in-out infinite; }
+.anim-o2-out { animation: oxygenExitLeaf 4.1s ease-out infinite; }
+.anim-vapor-out { animation: vaporExitLeaf 4.3s ease-out infinite; }
+.anim-reactor { transform-origin: 1145px 290px; animation: reactorFlash 2.2s ease-in-out infinite; }
+.anim-stomata-guard { transform-origin: 1125px 545px; animation: guardOpenClose 3.2s ease-in-out infinite; }
+/* NEW: freeze every SVG animation while paused */
+#cinematic-stage.paused * { animation-play-state: paused !important; }
+#debug-cmd { position: absolute; top: 20px; right: 20px; width: 430px; height: 265px; background: rgba(18, 28, 24, 0.92); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1.5px solid rgba(116, 198, 157, 0.35); border-radius: 18px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); flex-direction: column; z-index: 1000; font-family: var(--code-font); overflow: hidden; display: none; }
+#debug-cmd.visible { display: flex; }
+#cmd-header { background: rgba(45, 106, 79, 0.45); color: #B7E4C7; padding: 9px 14px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; cursor: grab; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(116, 198, 157, 0.25); }
+#cmd-header:active { cursor: grabbing; }
+#cmd-toggle { cursor: pointer; color: #FCA5A5; font-size: 14px; }
+#cmd-body { flex-grow: 1; padding: 12px; overflow-y: auto; color: #E2E8F0; font-size: 11.5px; line-height: 1.5; display: flex; flex-direction: column; }
+#cmd-log { flex-grow: 1; }
+.log-line.sys { color: #86EFAC; }
+.log-line.warn { color: #FDE047; }
+.log-line.user { color: #7DD3FC; }
+#cmd-input-wrapper { display: flex; margin-top: 6px; border-top: 1px solid rgba(116, 198, 157, 0.25); padding-top: 6px; }
+#cmd-prompt { color: #FACC15; font-weight: 700; margin-right: 8px; }
+#cmd-input { background: transparent; border: none; color: #FFFFFF; font-family: var(--code-font); font-size: 12px; flex-grow: 1; outline: none; }
+#secret-btn { position: absolute; bottom: 14px; right: 14px; width: 36px; height: 36px; border-radius: 50%; background: var(--glass-bg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1.5px solid var(--glass-border); box-shadow: 0 6px 16px rgba(27, 67, 50, 0.16); color: var(--ink); font-size: 16px; cursor: pointer; z-index: 1000; transition: transform 0.2s ease, background 0.2s ease; }
+#secret-btn:hover { transform: rotate(35deg) scale(1.06); background: #D8F3DC; }
+</style>
+</head>
+<body>
+
+<div id="world">
+<div id="camera-rig">
+<svg id="forest-backdrop" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="godRayGrad" x1="0%" y1="0%" x2="25%" y2="100%">
+<stop offset="0%" stop-color="#FFFDE7" stop-opacity="0.52" />
+<stop offset="65%" stop-color="#FFFDE7" stop-opacity="0.18" />
+<stop offset="100%" stop-color="#FFFDE7" stop-opacity="0" />
+</linearGradient>
+</defs>
+<g opacity="0.4">
+<rect x="190" y="0" width="22" height="900" fill="#95D5B2" />
+<rect x="245" y="0" width="14" height="900" fill="#B7E4C7" />
+<rect x="330" y="0" width="28" height="900" fill="#74C69D" />
+<rect x="460" y="0" width="18" height="900" fill="#95D5B2" />
+<rect x="530" y="0" width="32" height="900" fill="#74C69D" />
+<rect x="650" y="0" width="20" height="900" fill="#95D5B2" />
+<rect x="780" y="0" width="26" height="900" fill="#74C69D" />
+<rect x="890" y="0" width="16" height="900" fill="#B7E4C7" />
+<rect x="1020" y="0" width="30" height="900" fill="#74C69D" />
+<rect x="1150" y="0" width="24" height="900" fill="#95D5B2" />
+</g>
+<path d="M0,740 Q120,620 260,670 Q390,560 540,650 Q690,570 840,660 Q990,550 1160,650 Q1310,590 1440,660 L1440,900 L0,900 Z" fill="#D8F3DC" opacity="0.82" />
+<path d="M0,790 Q180,690 360,740 Q540,650 740,730 Q930,660 1120,740 Q1290,680 1440,740 L1440,900 L0,900 Z" fill="#B7E4C7" opacity="0.86" />
+<polygon points="210,0 320,0 560,900 370,900" fill="url(#godRayGrad)" />
+<polygon points="410,0 560,0 860,900 620,900" fill="url(#godRayGrad)" />
+<polygon points="640,0 750,0 1070,900 880,900" fill="url(#godRayGrad)" />
+<polygon points="840,0 930,0 1240,900 1090,900" fill="url(#godRayGrad)" />
+<g>
+<path d="M1355,0 L1440,0 L1440,900 L1325,900 Q1350,620 1340,380 L1275,260 L1305,245 L1348,325 Z" fill="#8C5832" />
+<path d="M1395,0 L1440,0 L1440,900 L1388,900 Q1402,540 1395,0 Z" fill="#6E4223" />
+<path d="M1240,360 L1265,372 L1345,490 L1342,520 Z" fill="#7B4B2A" />
+<path d="M770,0 Q760,115 860,165 Q940,210 1055,215 Q1145,275 1270,275 Q1360,315 1440,310 L1440,0 Z" fill="#40916C" />
+<path d="M840,0 Q855,85 955,115 Q1050,155 1170,155 Q1285,205 1440,200 L1440,0 Z" fill="#52B788" />
+<path d="M980,0 Q1010,60 1120,82 Q1250,118 1440,112 L1440,0 Z" fill="#74C69D" />
+</g>
+</svg>
+
+<svg id="platform-stage" viewBox="0 0 1440 900" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+<g>
+<path d="M112,510 Q145,565 186,515" stroke="#52B788" stroke-width="3.5" fill="none" stroke-linecap="round" />
+<path d="M152,512 Q188,582 232,518" stroke="#74C69D" stroke-width="3" fill="none" stroke-linecap="round" />
+<polygon points="62,422 296,422 274,492 222,528 146,522 86,482" fill="#C44927" stroke="#7E2510" stroke-width="3" stroke-linejoin="round" />
+<polygon points="62,422 142,422 128,468 86,482" fill="#DC5D36" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="142,422 226,422 206,476 128,468" fill="#B53C1D" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="226,422 296,422 274,492 206,476" fill="#D4532E" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="86,482 128,468 146,522" fill="#9E3115" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="128,468 206,476 222,528 146,522" fill="#C94C29" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="206,476 274,492 222,528" fill="#A63518" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="228,448 264,436 286,466 266,502 232,488" fill="#9E94A8" stroke="#5E5668" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="264,436 286,466 266,502 254,470" fill="#7D7387" />
+<polygon points="84,452 108,444 116,468 94,478" fill="#B3A9BD" stroke="#5E5668" stroke-width="2" stroke-linejoin="round" />
+<path d="M52,414 Q175,406 306,414 L298,430 L276,425 L262,442 L248,425 L210,428 L194,444 L178,427 L126,428 L110,443 L96,426 L62,429 Z" fill="#8BC34A" stroke="#4B7A1E" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M56,414 Q175,408 302,414 Q240,421 175,419 Q110,421 56,414 Z" fill="#AED581" />
+</g>
+<g>
+<path d="M1155,470 Q1198,548 1252,475" stroke="#52B788" stroke-width="3.5" fill="none" stroke-linecap="round" />
+<path d="M1210,472 Q1258,565 1312,482" stroke="#74C69D" stroke-width="3" fill="none" stroke-linecap="round" />
+<polygon points="1115,378 1368,378 1344,458 1284,494 1196,488 1138,442" fill="#C44927" stroke="#7E2510" stroke-width="3" stroke-linejoin="round" />
+<polygon points="1115,378 1205,378 1188,432 1138,442" fill="#DC5D36" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1205,378 1295,378 1274,438 1188,432" fill="#B53C1D" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1295,378 1368,378 1344,458 1274,438" fill="#D4532E" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1138,442 1188,432 1196,488" fill="#9E3115" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1188,432 1274,438 1284,494 1196,488" fill="#C94C29" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1274,438 1344,458 1284,494" fill="#A63518" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1152,404 1184,396 1196,426 1172,444 1146,426" fill="#9E94A8" stroke="#5E5668" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1282,412 1314,404 1326,434 1298,448 1278,430" fill="#B3A9BD" stroke="#5E5668" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M1318,372 Q1332,334 1358,318 Q1346,348 1336,372 Z" fill="#689F38" stroke="#33691E" stroke-width="2" />
+<path d="M1332,372 Q1354,344 1378,338 Q1362,360 1346,374 Z" fill="#8BC34A" stroke="#33691E" stroke-width="2" />
+<path d="M1104,370 Q1240,362 1378,370 L1370,386 L1344,381 L1328,398 L1312,381 L1264,384 L1246,400 L1228,383 L1176,384 L1160,399 L1144,382 L1114,385 Z" fill="#8BC34A" stroke="#4B7A1E" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M1110,370 Q1240,364 1372,370 Q1305,377 1240,375 Q1175,377 1110,370 Z" fill="#AED581" />
+</g>
+<g>
+<path d="M412,684 Q478,805 568,690" stroke="#52B788" stroke-width="4" fill="none" stroke-linecap="round" />
+<path d="M518,688 Q610,775 725,692" stroke="#74C69D" stroke-width="3.5" fill="none" stroke-linecap="round" />
+<path d="M845,688 Q925,788 1018,690" stroke="#52B788" stroke-width="4" fill="none" stroke-linecap="round" />
+<path d="M405,672 Q420,625 452,612 Q445,646 432,672 Z" fill="#689F38" stroke="#33691E" stroke-width="2" />
+<path d="M428,672 Q458,632 494,630 Q474,658 452,674 Z" fill="#8BC34A" stroke="#33691E" stroke-width="2" />
+<path d="M492,672 Q524,638 566,646 Q594,628 632,648 Q656,660 668,672 Z" fill="#7CB342" stroke="#4B7A1E" stroke-width="2" />
+<path d="M776,672 Q806,636 848,646 Q878,630 912,650 Q936,662 948,672 Z" fill="#7CB342" stroke="#4B7A1E" stroke-width="2" />
+<path d="M962,672 Q980,624 1014,610 Q1004,644 992,672 Z" fill="#689F38" stroke="#33691E" stroke-width="2" />
+<path d="M986,672 Q1016,636 1052,634 Q1032,660 1010,674 Z" fill="#9CCC65" stroke="#33691E" stroke-width="2" />
+<polygon points="348,684 1092,684 1114,900 326,900" fill="#C44927" stroke="#7E2510" stroke-width="3.5" stroke-linejoin="round" />
+<polygon points="348,684 445,684 432,748 341,754" fill="#DC5D36" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="445,684 556,684 542,744 432,748" fill="#B53C1D" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="556,684 665,684 654,742 542,744" fill="#D4532E" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="775,684 888,684 898,744 786,742" fill="#D4532E" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="888,684 998,684 1010,748 898,744" fill="#B53C1D" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="998,684 1092,684 1099,754 1010,748" fill="#DC5D36" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="341,754 432,748 450,824 334,832" fill="#B53C1D" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="432,748 542,744 558,822 450,824" fill="#D4532E" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="542,744 654,742 666,826 558,822" fill="#9E3115" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="654,742 786,742 774,826 666,826" fill="#B53C1D" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="786,742 898,744 882,822 774,826" fill="#9E3115" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="898,744 1010,748 992,824 882,822" fill="#D4532E" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1010,748 1099,754 1106,832 992,824" fill="#B53C1D" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="334,832 450,824 462,900 326,900" fill="#DC5D36" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="450,824 558,822 572,900 462,900" fill="#A63518" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="558,822 666,826 678,900 572,900" fill="#C94C29" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="666,826 774,826 762,900 678,900" fill="#9E3115" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="774,826 882,822 868,900 762,900" fill="#C94C29" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="882,822 992,824 978,900 868,900" fill="#A63518" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="992,824 1106,832 1114,900 978,900" fill="#DC5D36" stroke="#7E2510" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="502,732 536,720 554,752 532,778 498,764" fill="#9E94A8" stroke="#5E5668" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="536,720 554,752 532,778 522,748" fill="#7D7387" />
+<polygon points="908,718 944,708 962,742 936,766 902,750" fill="#B3A9BD" stroke="#5E5668" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="944,708 962,742 936,766 926,736" fill="#8D8398" />
+<polygon points="384,804 416,794 430,828 402,846 378,828" fill="#9E94A8" stroke="#5E5668" stroke-width="2.5" stroke-linejoin="round" />
+<polygon points="1018,814 1052,802 1068,836 1040,856 1012,836" fill="#9E94A8" stroke="#5E5668" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M648,684 L792,684 L806,756 Q720,782 634,756 Z" fill="#4E3124" stroke="#321E15" stroke-width="3" stroke-linejoin="round" />
+<ellipse cx="678" cy="734" rx="7" ry="4" fill="#6D4C41" />
+<ellipse cx="758" cy="740" rx="8" ry="4.5" fill="#6D4C41" />
+<circle cx="718" cy="752" r="4.5" fill="#3B2319" />
+<path d="M332,670 L1108,670 L1100,692 L1062,686 L1044,708 L1026,686 L948,690 L930,710 L912,688 L824,690 L806,708 L790,688 L650,688 L634,708 L616,690 L534,688 L516,710 L498,690 L414,686 L396,708 L378,686 L340,692 Z" fill="#8BC34A" stroke="#4B7A1E" stroke-width="3" stroke-linejoin="round" />
+<path d="M338,670 L1102,670 L1096,679 L344,679 Z" fill="#AED581" />
+</g>
+</svg>
+
+<canvas id="beamCanvas"></canvas>
+
+<div id="floating-indicators" class="game-ui-layer">
+<div id="slot-pill-0" class="product-pill"><span class="pill-dot"></span><span>1. ???</span></div>
+<div id="slot-pill-1" class="product-pill"><span class="pill-dot"></span><span>2. ???</span></div>
+<div id="slot-pill-2" class="product-pill"><span class="pill-dot"></span><span>3. ???</span></div>
+</div>
+
+<div id="plant-container">
+<svg id="plant-svg" viewBox="0 0 210 285" xmlns="http://www.w3.org/2000/svg">
+<g stroke-linecap="round" fill="none">
+<path d="M105,204 C104,230 102,254 104,276" stroke="#E6CCB2" stroke-width="4.5" />
+<path d="M104,212 C86,226 70,242 54,262" stroke="#DDB892" stroke-width="3.5" />
+<path d="M105,214 C124,228 140,244 156,262" stroke="#DDB892" stroke-width="3.5" />
+<path d="M82,232 C68,238 56,240 44,248" stroke="#EDE0D4" stroke-width="2.2" />
+<path d="M126,234 C140,240 152,242 164,250" stroke="#EDE0D4" stroke-width="2.2" />
+<path d="M104,240 C92,252 84,262 76,274" stroke="#E6CCB2" stroke-width="2.5" />
+<path d="M105,244 C116,254 124,264 132,275" stroke="#E6CCB2" stroke-width="2.5" />
+</g>
+<path d="M98,206 Q96,125 101,56 L109,56 Q114,125 112,206 Z" fill="#43A047" stroke="#255D27" stroke-width="2.5" />
+<path d="M104,206 Q104,125 106,56 L109,56 Q114,125 112,206 Z" fill="#2E7D32" />
+<g>
+<path d="M100,158 C64,158 34,138 24,108 C56,104 86,122 100,148 Z" fill="#66BB6A" stroke="#255D27" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M98,153 C68,142 46,128 28,110" stroke="#2E7D32" stroke-width="2" fill="none" stroke-linecap="round" />
+</g>
+<g>
+<path d="M110,144 C146,144 176,124 186,94 C154,90 124,108 110,134 Z" fill="#7CB342" stroke="#255D27" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M112,139 C142,128 164,114 182,96" stroke="#33691E" stroke-width="2" fill="none" stroke-linecap="round" />
+</g>
+<g>
+<path d="M101,106 C70,104 46,84 40,56 C70,56 92,72 101,96 Z" fill="#8BC34A" stroke="#255D27" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M99,101 C74,90 56,76 43,59" stroke="#33691E" stroke-width="2" fill="none" stroke-linecap="round" />
+</g>
+<g>
+<path d="M109,94 C138,92 162,72 168,46 C138,46 118,62 109,84 Z" fill="#66BB6A" stroke="#255D27" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M111,89 C136,78 152,64 165,49" stroke="#2E7D32" stroke-width="2" fill="none" stroke-linecap="round" />
+</g>
+<g>
+<path d="M105,62 C86,42 86,18 105,4 C124,18 124,42 105,62 Z" fill="#9CCC65" stroke="#255D27" stroke-width="2.5" stroke-linejoin="round" />
+<line x1="105" y1="58" x2="105" y2="10" stroke="#33691E" stroke-width="2" stroke-linecap="round" />
+</g>
+</svg>
+</div>
+
+<div id="entities-layer">
+<div id="sun" class="draggable sun-entity" style="left: 14vw; top: 10vh;">
+<svg class="entity-svg" viewBox="0 0 140 140" xmlns="http://www.w3.org/2000/svg">
+<circle cx="70" cy="70" r="64" fill="#FFF59D" opacity="0.38" />
+<g fill="#FFB300" stroke="#E65100" stroke-width="2" stroke-linejoin="round">
+<polygon points="70,4 79,22 61,22" />
+<polygon points="70,136 79,118 61,118" />
+<polygon points="4,70 22,61 22,79" />
+<polygon points="136,70 118,61 118,79" />
+<polygon points="23,23 41,29 29,41" />
+<polygon points="117,117 99,111 111,99" />
+<polygon points="117,23 111,41 99,29" />
+<polygon points="23,117 29,99 41,111" />
+</g>
+<circle cx="70" cy="70" r="42" fill="#FFB300" stroke="#E65100" stroke-width="2.5" />
+<circle cx="70" cy="70" r="34" fill="#FFD54F" />
+<circle cx="62" cy="60" r="22" fill="#FFF59D" opacity="0.7" />
+</svg>
+<span class="sun-label">SUN</span>
+</div>
+
+<!-- cloud-1 is moved in front of the sun at boot (see placeCloudBlockingSun) -->
+<div id="cloud-1" class="draggable cloud-entity" style="left: 41vw; top: 21vh;">
+<svg class="entity-svg" viewBox="0 0 210 120" xmlns="http://www.w3.org/2000/svg">
+<path d="M46,98 L166,98 C186,98 200,84 200,66 C200,50 188,37 172,35 C166,16 148,4 128,4 C112,4 98,12 90,24 C83,20 75,18 66,18 C46,18 30,33 28,52 C14,56 6,68 6,80 C6,91 18,98 46,98 Z" fill="#CBE4D8" />
+<path d="M46,92 L166,92 C184,92 197,79 197,62 C197,47 185,35 170,33 C164,15 147,4 128,4 C112,4 98,12 90,24 C83,20 75,18 66,18 C46,18 30,33 28,52 C15,56 7,67 7,78 C7,87 19,92 46,92 Z" fill="#FFFFFF" stroke="#8FB8A4" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M52,32 Q68,22 86,28" stroke="#E8F6EF" stroke-width="4" stroke-linecap="round" fill="none" />
+<path d="M108,18 Q132,8 156,22" stroke="#E8F6EF" stroke-width="4" stroke-linecap="round" fill="none" />
+</svg>
+<span class="cloud-label">CLOUD</span>
+</div>
+
+<div class="draggable cloud-entity" style="left: 62vw; top: 12vh;">
+<svg class="entity-svg" viewBox="0 0 210 120" xmlns="http://www.w3.org/2000/svg">
+<path d="M46,98 L166,98 C186,98 200,84 200,66 C200,50 188,37 172,35 C166,16 148,4 128,4 C112,4 98,12 90,24 C83,20 75,18 66,18 C46,18 30,33 28,52 C14,56 6,68 6,80 C6,91 18,98 46,98 Z" fill="#CBE4D8" />
+<path d="M46,92 L166,92 C184,92 197,79 197,62 C197,47 185,35 170,33 C164,15 147,4 128,4 C112,4 98,12 90,24 C83,20 75,18 66,18 C46,18 30,33 28,52 C15,56 7,67 7,78 C7,87 19,92 46,92 Z" fill="#FFFFFF" stroke="#8FB8A4" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M52,32 Q68,22 86,28" stroke="#E8F6EF" stroke-width="4" stroke-linecap="round" fill="none" />
+<path d="M108,18 Q132,8 156,22" stroke="#E8F6EF" stroke-width="4" stroke-linecap="round" fill="none" />
+</svg>
+<span class="cloud-label">CLOUD</span>
+</div>
+</div>
+
+<div id="particle-layer"></div>
+</div>
+
+<div id="game-title" class="game-ui-layer">Photosynthesis Interactive</div>
+
+<div id="exchange-board" class="draggable game-ui-layer">
+<div id="board-header">
+<span>Exchange Log</span>
+<span id="progress-label">0 / 3</span>
+</div>
+<div id="board-content">
+<div id="exchange-list">
+<div class="exchange-item">Type what a plant produces during photosynthesis in the chatbox on the right.</div>
+</div>
+<button id="replay-full-btn">Replay Full Photosynthesis Cycle</button>
+</div>
+</div>
+
+<div id="chatbox-panel" class="draggable game-ui-layer">
+<div id="chat-header">
+<span>Plant Lab Chat</span>
+<span id="chat-count-badge">0/3</span>
+</div>
+<div id="chat-body">
+<div id="chat-messages">
+<div class="chat-msg bot">What does a plant produce in photosynthesis? Type up to 3 outputs (example: oxygen).</div>
+</div>
+<div id="chat-lock-note">&#9729; A cloud is blocking the sun. Drag it away to type.</div>
+<form id="chat-form">
+<input type="text" id="chat-input" placeholder="oxygen, glucose..." autocomplete="off" spellcheck="false" />
+<button type="submit" id="chat-send">Send</button>
+</form>
+</div>
+</div>
+
+<div id="cinematic-stage">
+<svg id="cine-scene-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="cineBeamGrad" x1="0%" y1="0%" x2="80%" y2="80%">
+<stop offset="0%" stop-color="#FDE047" stop-opacity="0.7" />
+<stop offset="65%" stop-color="#FEF08A" stop-opacity="0.25" />
+<stop offset="100%" stop-color="#FEF9C3" stop-opacity="0" />
+</linearGradient>
+<marker id="arrowYellow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#F59E0B" /></marker>
+<marker id="arrowBlue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB" /></marker>
+<marker id="arrowIndigo" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#4F46E5" /></marker>
+<marker id="arrowCyan" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0891B2" /></marker>
+<marker id="arrowAmber" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706" /></marker>
+</defs>
+
+<text x="585" y="42" text-anchor="middle" fill="#1B4332" font-family="Quicksand, sans-serif" font-size="14" font-weight="700" letter-spacing="1.2">Whole Plant &amp; Vascular Transport</text>
+<text x="1125" y="42" text-anchor="middle" fill="#1B4332" font-family="Quicksand, sans-serif" font-size="14" font-weight="700" letter-spacing="1.2">Leaf Cell &amp; Chloroplast</text>
+
+<g id="cine-sun-layer" class="cine-layer">
+<g class="anim-sun-gear">
+<g fill="#FBBF24">
+<polygon points="605,22 618,48 592,48" />
+<polygon points="605,208 618,182 592,182" />
+<polygon points="512,115 538,102 538,128" />
+<polygon points="698,115 672,102 672,128" />
+<polygon points="538,48 564,58 548,74" />
+<polygon points="672,182 646,172 662,156" />
+<polygon points="672,48 662,74 646,58" />
+<polygon points="538,182 548,156 564,172" />
+</g>
+</g>
+<circle cx="605" cy="115" r="52" fill="#FDE047" />
+<circle cx="605" cy="115" r="40" fill="#FEF08A" />
+<text x="605" y="112" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="12" font-weight="800">SOLAR</text>
+<text x="605" y="128" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="12" font-weight="800">LIGHT</text>
+<polygon points="645,138 672,108 955,250 915,295" fill="url(#cineBeamGrad)" />
+<line x1="655" y1="135" x2="915" y2="272" stroke="#F59E0B" stroke-width="3.5" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowYellow)" />
+<g class="anim-photon-move">
+<rect x="645" y="122" width="58" height="22" rx="11" fill="#FDE047" stroke="#F59E0B" stroke-width="1.5" />
+<text x="674" y="137" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="10" font-weight="800">PHOTON</text>
+</g>
+<g class="anim-photon-move d-1">
+<rect x="645" y="122" width="58" height="22" rx="11" fill="#FEF08A" stroke="#F59E0B" stroke-width="1.5" />
+<text x="674" y="137" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="10" font-weight="800">LIGHT</text>
+</g>
+<g class="anim-photon-move d-2">
+<rect x="645" y="122" width="58" height="22" rx="11" fill="#FDE047" stroke="#F59E0B" stroke-width="1.5" />
+<text x="674" y="137" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="10" font-weight="800">ENERGY</text>
+</g>
+</g>
+
+<g id="cine-roots-layer" class="cine-layer">
+<rect x="195" y="585" width="585" height="90" rx="16" fill="#8D6E63" />
+<rect x="195" y="662" width="585" height="95" rx="16" fill="#6D4C41" />
+<rect x="215" y="638" width="132" height="46" rx="14" fill="rgba(59, 130, 246, 0.28)" stroke="#93C5FD" stroke-width="1.5" stroke-dasharray="5 4" />
+<text x="281" y="658" text-anchor="middle" fill="#EFF6FF" font-family="Nunito, sans-serif" font-size="11" font-weight="800">Soil Moisture</text>
+<text x="281" y="674" text-anchor="middle" fill="#BFDBFE" font-family="Nunito, sans-serif" font-size="11" font-weight="800">Liquid H₂O</text>
+<g stroke-linecap="round" fill="none">
+<path d="M485,585 C484,640 482,690 485,736" stroke="#EDE0D4" stroke-width="9" />
+<path d="M485,608 C435,640 395,662 360,695" stroke="#E6CCB2" stroke-width="6.5" />
+<path d="M485,612 C535,644 575,666 615,698" stroke="#E6CCB2" stroke-width="6.5" />
+<path d="M425,648 C392,658 365,662 340,672" stroke="#F3E9DC" stroke-width="4" />
+<path d="M545,650 C578,660 605,664 635,675" stroke="#F3E9DC" stroke-width="4" />
+</g>
+<path d="M355,686 Q415,646 475,608" stroke="#3B82F6" stroke-width="3" fill="none" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowBlue)" />
+<path d="M625,686 Q560,646 495,608" stroke="#3B82F6" stroke-width="3" fill="none" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowBlue)" />
+<g class="anim-root-h2o">
+<rect x="366" y="656" width="42" height="20" rx="10" fill="#2563EB" />
+<text x="387" y="670" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">H₂O</text>
+</g>
+<g class="anim-root-h2o d-1">
+<rect x="570" y="656" width="42" height="20" rx="10" fill="#2563EB" />
+<text x="591" y="670" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">H₂O</text>
+</g>
+<g class="anim-root-h2o d-2">
+<rect x="464" y="688" width="42" height="20" rx="10" fill="#1D4ED8" />
+<text x="485" y="702" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">H₂O</text>
+</g>
+</g>
+
+<g id="cine-plant-skeleton">
+<rect x="195" y="574" width="585" height="14" rx="7" fill="#74C69D" />
+<rect x="458" y="255" width="54" height="320" rx="12" fill="#40916C" />
+<path d="M458,475 C375,475 295,435 255,365 C335,355 415,395 458,455 Z" fill="#52B788" />
+<path d="M455,465 C385,440 320,410 265,372" stroke="#2D6A4F" stroke-width="3" fill="none" stroke-linecap="round" />
+<path d="M512,435 C595,435 675,395 715,325 C635,315 555,355 512,415 Z" fill="#74C69D" />
+<path d="M515,425 C585,400 650,370 705,332" stroke="#2D6A4F" stroke-width="3" fill="none" stroke-linecap="round" />
+<path d="M458,345 C385,342 325,305 295,245 C365,242 425,275 458,328 Z" fill="#74C69D" />
+<path d="M455,335 C395,312 345,285 304,252" stroke="#2D6A4F" stroke-width="3" fill="none" stroke-linecap="round" />
+<path d="M512,315 C585,312 645,275 675,215 C605,212 545,245 512,298 Z" fill="#52B788" />
+<path d="M515,305 C575,282 625,255 666,222" stroke="#2D6A4F" stroke-width="3" fill="none" stroke-linecap="round" />
+<path d="M485,262 C445,215 445,165 485,135 C525,165 525,215 485,262 Z" fill="#95D5B2" />
+<line x1="485" y1="255" x2="485" y2="150" stroke="#2D6A4F" stroke-width="3" stroke-linecap="round" />
+<rect x="464" y="285" width="42" height="275" rx="10" fill="rgba(255, 255, 255, 0.92)" />
+<rect x="468" y="291" width="15" height="263" rx="7" fill="#DBEAFE" />
+<rect x="487" y="291" width="15" height="263" rx="7" fill="#FEF3C7" />
+</g>
+
+<g id="cine-xylem-layer" class="cine-layer">
+<rect x="268" y="512" width="170" height="44" rx="16" fill="#2563EB" />
+<text x="353" y="531" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="11.5" font-weight="800">Xylem Channel</text>
+<text x="353" y="546" text-anchor="middle" fill="#DBEAFE" font-family="Nunito, sans-serif" font-size="10.5" font-weight="700">H₂O Flows Up ↑</text>
+<line x1="438" y1="534" x2="468" y2="534" stroke="#2563EB" stroke-width="2.5" stroke-linecap="round" />
+<g class="anim-xylem-h2o"><circle cx="475" cy="422" r="6" fill="#2563EB" /></g>
+<g class="anim-xylem-h2o d-1"><circle cx="475" cy="422" r="6" fill="#3B82F6" /></g>
+<g class="anim-xylem-h2o d-2"><circle cx="475" cy="422" r="6" fill="#2563EB" /></g>
+</g>
+
+<g id="cine-phloem-layer" class="cine-layer">
+<rect x="532" y="512" width="176" height="44" rx="16" fill="#D97706" />
+<text x="620" y="531" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="11.5" font-weight="800">Phloem Channel</text>
+<text x="620" y="546" text-anchor="middle" fill="#FEF3C7" font-family="Nunito, sans-serif" font-size="10.5" font-weight="700">Glucose Feeds ↓</text>
+<line x1="502" y1="534" x2="532" y2="534" stroke="#D97706" stroke-width="2.5" stroke-linecap="round" />
+<g class="anim-phloem-sugar"><circle cx="495" cy="422" r="6" fill="#FACC15" stroke="#B45309" stroke-width="1.5" /></g>
+<g class="anim-phloem-sugar d-1"><circle cx="495" cy="422" r="6" fill="#F59E0B" stroke="#B45309" stroke-width="1.5" /></g>
+<g class="anim-phloem-sugar d-2"><circle cx="495" cy="422" r="6" fill="#FACC15" stroke="#B45309" stroke-width="1.5" /></g>
+</g>
+
+<g id="cine-oxygen-layer" class="cine-layer">
+<line x1="315" y1="365" x2="290" y2="245" stroke="#0891B2" stroke-width="3" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowCyan)" />
+<line x1="365" y1="245" x2="345" y2="135" stroke="#0891B2" stroke-width="3" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowCyan)" />
+<g class="anim-o2-out">
+<rect x="282" y="345" width="62" height="24" rx="12" fill="#0891B2" />
+<text x="313" y="361" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="11" font-weight="800">O₂ Gas</text>
+</g>
+<g class="anim-o2-out d-1">
+<rect x="332" y="230" width="62" height="24" rx="12" fill="#06B6D4" />
+<text x="363" y="246" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="11" font-weight="800">O₂ Out</text>
+</g>
+<g class="anim-o2-out d-2">
+<rect x="242" y="355" width="62" height="24" rx="12" fill="#0891B2" />
+<text x="273" y="371" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="11" font-weight="800">O₂ Gas</text>
+</g>
+</g>
+
+<g id="cine-vapor-layer" class="cine-layer">
+<line x1="650" y1="325" x2="675" y2="205" stroke="#2563EB" stroke-width="3" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowBlue)" />
+<g class="anim-vapor-out">
+<rect x="612" y="310" width="80" height="24" rx="12" fill="#3B82F6" />
+<text x="652" y="326" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">H₂O Vapor</text>
+</g>
+<g class="anim-vapor-out d-1">
+<rect x="572" y="210" width="80" height="24" rx="12" fill="#2563EB" />
+<text x="612" y="226" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">H₂O Vapor</text>
+</g>
+</g>
+
+<g id="cine-micro-layer" class="cine-layer">
+<line x1="675" y1="335" x2="845" y2="335" stroke="#40916C" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round" />
+<circle cx="672" cy="335" r="7" fill="#FDE047" stroke="#2D6A4F" stroke-width="2" />
+<rect x="845" y="74" width="560" height="685" rx="24" fill="rgba(255, 255, 255, 0.88)" stroke="rgba(255, 255, 255, 0.95)" stroke-width="2" />
+<rect x="865" y="92" width="520" height="36" rx="18" fill="#2D6A4F" />
+<text x="1125" y="115" text-anchor="middle" fill="#FFFFFF" font-family="Quicksand, sans-serif" font-size="13" font-weight="700">Chloroplast &amp; Stomata Reaction View</text>
+<rect x="875" y="144" width="500" height="350" rx="22" fill="#D8F3DC" stroke="#95D5B2" stroke-width="2" />
+<rect x="888" y="156" width="474" height="326" rx="18" fill="#E9F5DB" stroke="#74C69D" stroke-width="1.5" stroke-dasharray="7 5" />
+<text x="1125" y="178" text-anchor="middle" fill="#1B4332" font-family="Quicksand, sans-serif" font-size="12" font-weight="700">Chloroplast Organelle (Site of Photosynthesis)</text>
+
+<g id="cine-thylakoid-unit">
+<rect x="906" y="198" width="136" height="198" rx="18" fill="rgba(255, 255, 255, 0.9)" stroke="#95D5B2" stroke-width="1.5" />
+<text x="974" y="218" text-anchor="middle" fill="#1B4332" font-family="Nunito, sans-serif" font-size="11" font-weight="800">Chlorophyll</text>
+<text x="974" y="232" text-anchor="middle" fill="#40916C" font-family="Nunito, sans-serif" font-size="10" font-weight="700">Grana Stacks</text>
+<rect x="930" y="248" width="88" height="16" rx="8" fill="#40916C" />
+<rect x="930" y="270" width="88" height="16" rx="8" fill="#52B788" />
+<rect x="930" y="292" width="88" height="16" rx="8" fill="#40916C" />
+<rect x="930" y="314" width="88" height="16" rx="8" fill="#52B788" />
+<rect x="930" y="336" width="88" height="16" rx="8" fill="#40916C" />
+<text x="974" y="378" text-anchor="middle" fill="#2D6A4F" font-family="Nunito, sans-serif" font-size="10" font-weight="800">Absorbs Light</text>
+</g>
+
+<line x1="1044" y1="298" x2="1084" y2="298" stroke="#F59E0B" stroke-width="3.5" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowYellow)" />
+
+<g id="cine-reaction-core">
+<g class="anim-reactor"><circle cx="1145" cy="290" r="56" fill="#FEF08A" stroke="#F59E0B" stroke-width="2.5" /></g>
+<text x="1145" y="276" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="11" font-weight="800">Synthesis</text>
+<text x="1145" y="293" text-anchor="middle" fill="#1B4332" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">6CO₂ + 6H₂O</text>
+<text x="1145" y="309" text-anchor="middle" fill="#B45309" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">+ Light</text>
+</g>
+
+<line x1="1202" y1="268" x2="1244" y2="245" stroke="#D97706" stroke-width="3.5" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowAmber)" />
+<line x1="1202" y1="312" x2="1244" y2="338" stroke="#0891B2" stroke-width="3.5" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowCyan)" />
+
+<g id="cine-output-cards">
+<rect x="1248" y="202" width="112" height="74" rx="16" fill="#FEF08A" stroke="#F59E0B" stroke-width="1.5" />
+<text x="1304" y="224" text-anchor="middle" fill="#92400E" font-family="Nunito, sans-serif" font-size="10" font-weight="800">Output 1</text>
+<text x="1304" y="242" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="12" font-weight="800">Glucose</text>
+<text x="1304" y="260" text-anchor="middle" fill="#92400E" font-family="Nunito, sans-serif" font-size="10" font-weight="700">(C₆H₁₂O₆)</text>
+<rect x="1248" y="314" width="112" height="74" rx="16" fill="#CFFAFE" stroke="#06B6D4" stroke-width="1.5" />
+<text x="1304" y="336" text-anchor="middle" fill="#0E7490" font-family="Nunito, sans-serif" font-size="10" font-weight="800">Output 2</text>
+<text x="1304" y="354" text-anchor="middle" fill="#155E75" font-family="Nunito, sans-serif" font-size="12" font-weight="800">Oxygen</text>
+<text x="1304" y="372" text-anchor="middle" fill="#0E7490" font-family="Nunito, sans-serif" font-size="10" font-weight="700">(6 O₂ Gas)</text>
+</g>
+
+<rect x="906" y="412" width="454" height="54" rx="14" fill="rgba(255, 255, 255, 0.9)" />
+<text x="1133" y="434" text-anchor="middle" fill="#1B4332" font-family="Nunito, sans-serif" font-size="11" font-weight="800">6CO₂ + 6H₂O + Light Energy ➔ C₆H₁₂O₆ + 6O₂</text>
+<text x="1133" y="452" text-anchor="middle" fill="#40916C" font-family="Nunito, sans-serif" font-size="10" font-weight="700">Excess H₂O exits as Water Vapor via transpiration</text>
+
+<g id="cine-stomata-unit">
+<rect x="875" y="518" width="500" height="82" rx="20" fill="#D8F3DC" stroke="#95D5B2" stroke-width="1.5" />
+<text x="975" y="553" text-anchor="middle" fill="#1B4332" font-family="Nunito, sans-serif" font-size="11.5" font-weight="800">Leaf Stomata</text>
+<text x="975" y="571" text-anchor="middle" fill="#40916C" font-family="Nunito, sans-serif" font-size="10" font-weight="700">Gas Exchange Pore</text>
+<g class="anim-stomata-guard">
+<ellipse cx="1098" cy="558" rx="16" ry="22" fill="#40916C" />
+<ellipse cx="1152" cy="558" rx="16" ry="22" fill="#40916C" />
+</g>
+<ellipse cx="1125" cy="558" rx="9" ry="18" fill="#1B4332" />
+<text x="1272" y="553" text-anchor="middle" fill="#1B4332" font-family="Nunito, sans-serif" font-size="11.5" font-weight="800">Guard Cells</text>
+<text x="1272" y="571" text-anchor="middle" fill="#40916C" font-family="Nunito, sans-serif" font-size="10" font-weight="700">Open &amp; Close Pore</text>
+</g>
+
+<g id="cine-co2-unit">
+<rect x="915" y="644" width="420" height="76" rx="18" fill="#E0E7FF" stroke="#A5B4FC" stroke-width="1.5" />
+<text x="1125" y="672" text-anchor="middle" fill="#312E81" font-family="Nunito, sans-serif" font-size="12" font-weight="800">Atmospheric Carbon Dioxide (CO₂)</text>
+<text x="1125" y="692" text-anchor="middle" fill="#4338CA" font-family="Nunito, sans-serif" font-size="10.5" font-weight="700">Absorbed through open Stomata in exchange for Oxygen</text>
+<line x1="1125" y1="644" x2="1125" y2="495" stroke="#4F46E5" stroke-width="3.5" stroke-linecap="round" class="anim-flow-line" marker-end="url(#arrowIndigo)" />
+<g class="anim-co2-in">
+<rect x="1095" y="612" width="60" height="22" rx="11" fill="#4F46E5" />
+<text x="1125" y="627" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">CO₂ ↑</text>
+</g>
+<g class="anim-co2-in d-1">
+<rect x="1095" y="612" width="60" height="22" rx="11" fill="#4338CA" />
+<text x="1125" y="627" text-anchor="middle" fill="#FFFFFF" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">CO₂ ↑</text>
+</g>
+</g>
+</g>
+
+<g id="hl-sunlight" class="cine-highlight-box">
+<circle cx="605" cy="115" r="78" fill="none" stroke="#F59E0B" stroke-width="4" class="anim-reticle" />
+<rect x="896" y="188" width="156" height="216" rx="22" fill="none" stroke="#F59E0B" stroke-width="4" class="anim-reticle" />
+<rect x="702" y="68" width="184" height="44" rx="16" fill="#FEF08A" stroke="#F59E0B" stroke-width="2" />
+<text x="794" y="87" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">1. Light Capture</text>
+<text x="794" y="102" text-anchor="middle" fill="#92400E" font-family="Nunito, sans-serif" font-size="9.5" font-weight="700">Chlorophyll traps photons</text>
+</g>
+
+<g id="hl-roots" class="cine-highlight-box">
+<rect x="195" y="574" width="585" height="184" rx="20" fill="none" stroke="#3B82F6" stroke-width="4" class="anim-reticle" />
+<rect x="462" y="284" width="26" height="278" rx="12" fill="none" stroke="#3B82F6" stroke-width="4" class="anim-reticle" />
+<rect x="215" y="450" width="210" height="46" rx="16" fill="#DBEAFE" stroke="#3B82F6" stroke-width="2" />
+<text x="320" y="469" text-anchor="middle" fill="#1E3A8A" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">2. Root Water Uptake</text>
+<text x="320" y="485" text-anchor="middle" fill="#1D4ED8" font-family="Nunito, sans-serif" font-size="9.5" font-weight="700">Roots drink H₂O up Xylem</text>
+</g>
+
+<g id="hl-co2" class="cine-highlight-box">
+<rect x="866" y="510" width="518" height="218" rx="22" fill="none" stroke="#4F46E5" stroke-width="4" class="anim-reticle" />
+<rect x="868" y="466" width="230" height="42" rx="15" fill="#E0E7FF" stroke="#4F46E5" stroke-width="2" />
+<text x="983" y="484" text-anchor="middle" fill="#312E81" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">3. CO₂ Intake Valve</text>
+<text x="983" y="499" text-anchor="middle" fill="#4338CA" font-family="Nunito, sans-serif" font-size="9.5" font-weight="700">Stomata inhale CO₂ gas</text>
+</g>
+
+<g id="hl-reaction" class="cine-highlight-box">
+<circle cx="1145" cy="290" r="68" fill="none" stroke="#F59E0B" stroke-width="4" class="anim-reticle" />
+<rect x="1042" y="182" width="212" height="40" rx="15" fill="#FEF08A" stroke="#F59E0B" stroke-width="2" />
+<text x="1148" y="199" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">4. Chemical Reaction</text>
+<text x="1148" y="214" text-anchor="middle" fill="#92400E" font-family="Nunito, sans-serif" font-size="9.5" font-weight="700">Builds Glucose + Oxygen</text>
+</g>
+
+<g id="hl-oxygen" class="cine-highlight-box">
+<rect x="235" y="125" width="170" height="260" rx="24" fill="none" stroke="#06B6D4" stroke-width="4" class="anim-reticle" />
+<rect x="1242" y="308" width="124" height="86" rx="20" fill="none" stroke="#06B6D4" stroke-width="4" class="anim-reticle" />
+<rect x="210" y="392" width="210" height="44" rx="16" fill="#CFFAFE" stroke="#06B6D4" stroke-width="2" />
+<text x="315" y="411" text-anchor="middle" fill="#0E7490" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">Output: Oxygen (O₂)</text>
+<text x="315" y="426" text-anchor="middle" fill="#155E75" font-family="Nunito, sans-serif" font-size="9.5" font-weight="700">Released out of leaf pores</text>
+</g>
+
+<g id="hl-glucose" class="cine-highlight-box">
+<rect x="1242" y="196" width="124" height="86" rx="20" fill="none" stroke="#F59E0B" stroke-width="4" class="anim-reticle" />
+<rect x="484" y="284" width="22" height="278" rx="11" fill="none" stroke="#F59E0B" stroke-width="4" class="anim-reticle" />
+<rect x="530" y="450" width="222" height="46" rx="16" fill="#FEF08A" stroke="#F59E0B" stroke-width="2" />
+<text x="641" y="469" text-anchor="middle" fill="#78350F" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">Output: Glucose Sugar</text>
+<text x="641" y="485" text-anchor="middle" fill="#92400E" font-family="Nunito, sans-serif" font-size="9.5" font-weight="700">Phloem feeds whole plant</text>
+</g>
+
+<g id="hl-vapor" class="cine-highlight-box">
+<rect x="565" y="198" width="145" height="150" rx="22" fill="none" stroke="#3B82F6" stroke-width="4" class="anim-reticle" />
+<rect x="545" y="360" width="222" height="44" rx="16" fill="#DBEAFE" stroke="#3B82F6" stroke-width="2" />
+<text x="656" y="379" text-anchor="middle" fill="#1E3A8A" font-family="Nunito, sans-serif" font-size="10.5" font-weight="800">Output: Water Vapor</text>
+<text x="656" y="394" text-anchor="middle" fill="#1D4ED8" font-family="Nunito, sans-serif" font-size="9.5" font-weight="700">Exits stomata (Transpiration)</text>
+</g>
+</svg>
+
+<div id="cine-controls">
+<button id="cine-speed-btn" type="button" title="Animation speed (S)">Speed 1&times;</button>
+<button id="cine-pause-btn" type="button" title="Pause / resume (Space)">&#9208; Pause</button>
+<button id="cine-exit-btn" type="button">Exit View</button>
+</div>
+
+<div id="cine-hud" class="draggable" title="Drag to move">
+<div id="cine-hud-top-row">
+<span id="cine-hud-tag">Live Process</span>
+<span id="cine-hud-header">Photosynthesis Animation</span>
+</div>
+<div id="cine-hud-text"></div>
+<div id="cine-hud-equation"></div>
+<div id="cine-stage-dots">
+<button type="button" class="stage-dot-btn" data-step="0">1. Light</button>
+<button type="button" class="stage-dot-btn" data-step="1">2. Roots H₂O</button>
+<button type="button" class="stage-dot-btn" data-step="2">3. CO₂ Gas</button>
+<button type="button" class="stage-dot-btn" data-step="3">4. Reaction</button>
+<button type="button" class="stage-dot-btn" data-step="4">5. Full Cycle</button>
+</div>
+<div id="cine-progress-track"><div id="cine-progress-bar"></div></div>
+</div>
+</div>
+</div>
+
+<div id="debug-cmd" class="draggable game-ui-layer">
+<div id="cmd-header">
+<span>DEBUG MENU ONLY</span>
+<span id="cmd-toggle">✖</span>
+</div>
+<div id="cmd-body">
+<div id="cmd-log"></div>
+<div id="cmd-input-wrapper">
+<span id="cmd-prompt">SYS&gt;</span>
+<input type="text" id="cmd-input" autocomplete="off" spellcheck="false" />
+</div>
+</div>
+</div>
+
+<button id="secret-btn" class="game-ui-layer">⚙</button>
+
+<script>
+const CLOUD_SVG_MARKUP = `
+<svg class="entity-svg" viewBox="0 0 210 120" xmlns="http://www.w3.org/2000/svg">
+<path d="M46,98 L166,98 C186,98 200,84 200,66 C200,50 188,37 172,35 C166,16 148,4 128,4 C112,4 98,12 90,24 C83,20 75,18 66,18 C46,18 30,33 28,52 C14,56 6,68 6,80 C6,91 18,98 46,98 Z" fill="#CBE4D8" />
+<path d="M46,92 L166,92 C184,92 197,79 197,62 C197,47 185,35 170,33 C164,15 147,4 128,4 C112,4 98,12 90,24 C83,20 75,18 66,18 C46,18 30,33 28,52 C15,56 7,67 7,78 C7,87 19,92 46,92 Z" fill="#FFFFFF" stroke="#8FB8A4" stroke-width="2.5" stroke-linejoin="round" />
+<path d="M52,32 Q68,22 86,28" stroke="#E8F6EF" stroke-width="4" stroke-linecap="round" fill="none" />
+<path d="M108,18 Q132,8 156,22" stroke="#E8F6EF" stroke-width="4" stroke-linecap="round" fill="none" />
+</svg>
+<span class="cloud-label">CLOUD</span>
+`;
+
+const SUN_SVG_MARKUP = `
+<svg class="entity-svg" viewBox="0 0 140 140" xmlns="http://www.w3.org/2000/svg">
+<circle cx="70" cy="70" r="64" fill="#FFF59D" opacity="0.38" />
+<g fill="#FFB300" stroke="#E65100" stroke-width="2" stroke-linejoin="round">
+<polygon points="70,4 79,22 61,22" />
+<polygon points="70,136 79,118 61,118" />
+<polygon points="4,70 22,61 22,79" />
+<polygon points="136,70 118,61 118,79" />
+<polygon points="23,23 41,29 29,41" />
+<polygon points="117,117 99,111 111,99" />
+<polygon points="117,23 111,41 99,29" />
+<polygon points="23,117 29,99 41,111" />
+</g>
+<circle cx="70" cy="70" r="42" fill="#FFB300" stroke="#E65100" stroke-width="2.5" />
+<circle cx="70" cy="70" r="34" fill="#FFD54F" />
+<circle cx="62" cy="60" r="22" fill="#FFF59D" opacity="0.7" />
+</svg>
+<span class="sun-label">SUN</span>
+`;
+
+const world = document.getElementById('world');
+const cameraRig = document.getElementById('camera-rig');
+const canvas = document.getElementById('beamCanvas');
+const ctx = canvas.getContext('2d');
+const plant = document.getElementById('plant-container');
+const entitiesLayer = document.getElementById('entities-layer');
+const particleLayer = document.getElementById('particle-layer');
+const chatPanel = document.getElementById('chatbox-panel');
+const chatMessages = document.getElementById('chat-messages');
+const chatForm = document.getElementById('chat-form');
+const chatInput = document.getElementById('chat-input');
+const chatSend = document.getElementById('chat-send');
+const chatCountBadge = document.getElementById('chat-count-badge');
+const progressLabel = document.getElementById('progress-label');
+const exchangeList = document.getElementById('exchange-list');
+const replayFullBtn = document.getElementById('replay-full-btn');
+
+const cinematicStage = document.getElementById('cinematic-stage');
+const cineExitBtn = document.getElementById('cine-exit-btn');
+const cinePauseBtn = document.getElementById('cine-pause-btn');
+const cineSpeedBtn = document.getElementById('cine-speed-btn');
+const cineHudTag = document.getElementById('cine-hud-tag');
+const cineHudHeader = document.getElementById('cine-hud-header');
+const cineHudText = document.getElementById('cine-hud-text');
+const cineHudEquation = document.getElementById('cine-hud-equation');
+const cineStageDots = document.getElementById('cine-stage-dots');
+const cineProgressBar = document.getElementById('cine-progress-bar');
+
+const cineSunLayer = document.getElementById('cine-sun-layer');
+const cineRootsLayer = document.getElementById('cine-roots-layer');
+const cineXylemLayer = document.getElementById('cine-xylem-layer');
+const cinePhloemLayer = document.getElementById('cine-phloem-layer');
+const cineOxygenLayer = document.getElementById('cine-oxygen-layer');
+const cineVaporLayer = document.getElementById('cine-vapor-layer');
+const cineMicroLayer = document.getElementById('cine-micro-layer');
+const cineCo2Unit = document.getElementById('cine-co2-unit');
+
+const hlSunlight = document.getElementById('hl-sunlight');
+const hlRoots = document.getElementById('hl-roots');
+const hlCo2 = document.getElementById('hl-co2');
+const hlReaction = document.getElementById('hl-reaction');
+const hlOxygen = document.getElementById('hl-oxygen');
+const hlGlucose = document.getElementById('hl-glucose');
+const hlVapor = document.getElementById('hl-vapor');
+
+// null = "not evaluated yet" so the very first frame always applies the lock/shadow state
+let isPhotosynthesizing = null;
+let isZoomed = false;
+let fullAnimPlayed = false;
+let orbCycleIndex = 0;
+
+// Pausable cinematic timeline state
+let cinePaused = false;
+let cineRun = null;
+let cineRaf = null;
+let cineLastTs = 0;
+const CINE_SPEEDS = [1, 0.5, 0.25];
+let cineSpeed = 1;
+
+const discoveredProducts = [];
+const productState = {
+    oxygen: { key: 'oxygen', title: 'Oxygen (O₂)', orbClass: 'oxygen-orb', exchangeLabel: 'Carbon Dioxide (CO₂)', exchangeFilled: false, hint: 'What gas does the plant take in from the air in exchange for Oxygen?' },
+    glucose: { key: 'glucose', title: 'Glucose (Sugar)', orbClass: 'glucose-orb', exchangeLabel: 'Sunlight Energy', exchangeFilled: false, hint: 'What energy from the sky does the plant capture to make Glucose?' },
+    water: { key: 'water', title: 'Water Vapor (H₂O)', orbClass: 'water-orb', exchangeLabel: 'Soil Water (via Roots)', exchangeFilled: false, hint: 'Where does the plant absorb liquid water before releasing Water Vapor?' }
+};
+
+const pendingInputs = { co2: false, sunlight: false, roots: false };
+
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+let draggedElement = null;
+let dragOffsetX = 0;
+let dragOffsetY = 0;
+
+function initDraggable(el) {
+    el.addEventListener('mousedown', startDrag);
+    el.addEventListener('touchstart', startDrag, { passive: false });
+}
+
+function startDrag(e) {
+    if (e.target.closest('#cmd-body') && this.id === 'debug-cmd') {
+        return;
+    } else if (e.target.closest('#chat-body') && this.id === 'chatbox-panel') {
+        return;
+    } else if (e.target.closest('#replay-full-btn') && this.id === 'exchange-board') {
+        return;
+    } else if (e.target.closest('button') && this.id === 'cine-hud') {
+        return;
+    } else {
+        e.preventDefault();
+        draggedElement = this;
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        const rect = draggedElement.getBoundingClientRect();
+        dragOffsetX = clientX - rect.left;
+        dragOffsetY = clientY - rect.top;
+    }
+}
+
+function onMove(e) {
+    if (!draggedElement) {
+        return;
+    } else {
+        e.preventDefault();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        let newX = clientX - dragOffsetX;
+        let newY = clientY - dragOffsetY;
+        newX = Math.max(0, Math.min(window.innerWidth - draggedElement.offsetWidth, newX));
+        newY = Math.max(0, Math.min(window.innerHeight - draggedElement.offsetHeight, newY));
+        draggedElement.style.left = `${newX}px`;
+        draggedElement.style.top = `${newY}px`;
+        draggedElement.style.right = 'auto';
+    }
+}
+
+function onEnd() {
+    draggedElement = null;
+}
+
+window.addEventListener('mousemove', onMove);
+window.addEventListener('mouseup', onEnd);
+window.addEventListener('touchmove', onMove, { passive: false });
+window.addEventListener('touchend', onEnd);
+
+document.querySelectorAll('.draggable').forEach(initDraggable);
+
+function linesIntersect(x1, y1, x2, y2, x3, y3, x4, y4) {
+    let det = (x2 - x1) * (y4 - y3) - (x4 - x3) * (y2 - y1);
+    if (det === 0) {
+        return false;
+    } else {
+        let lambda = ((y4 - y3) * (x4 - x1) + (x3 - x4) * (y4 - y1)) / det;
+        let gamma = ((y1 - y2) * (x4 - x1) + (x2 - x1) * (y4 - y1)) / det;
+        return (0 < lambda && lambda < 1) && (0 < gamma && gamma < 1);
+    }
+}
+
+function lineIntersectsRect(lx1, ly1, lx2, ly2, rx, ry, rw, rh) {
+    const top = linesIntersect(lx1, ly1, lx2, ly2, rx, ry, rx + rw, ry);
+    const bottom = linesIntersect(lx1, ly1, lx2, ly2, rx, ry + rh, rx + rw, ry + rh);
+    const left = linesIntersect(lx1, ly1, lx2, ly2, rx, ry, rx, ry + rh);
+    const right = linesIntersect(lx1, ly1, lx2, ly2, rx + rw, ry, rx + rw, ry + rh);
+    return top || bottom || left || right;
+}
+
+function getEntityBaseCenter(el, offsetY) {
+    const left = el.offsetLeft + (el.offsetWidth / 2);
+    const top = el.offsetTop + (typeof offsetY === 'number' ? offsetY : (el.offsetHeight / 2));
+    return { x: left, y: top };
+}
+
+// Beam target: horizontal centre of the plant, aimed at its leafy canopy
+function getPlantTarget() {
+    return getEntityBaseCenter(plant, 95);
+}
+
+// Put a cloud exactly on the sun -> plant line so the scene starts blocked
+function placeCloudBlockingSun(cloud) {
+    const sun = document.getElementById('sun');
+    if (!sun || !cloud) {
+        return;
+    }
+    const s = getEntityBaseCenter(sun);
+    const p = getPlantTarget();
+    const cx = s.x + (p.x - s.x) * 0.5;
+    const cy = s.y + (p.y - s.y) * 0.5;
+    cloud.style.left = `${cx - cloud.offsetWidth / 2}px`;
+    cloud.style.top = `${cy - cloud.offsetHeight / 2}px`;
+}
+
+function gameLoop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const sun = document.getElementById('sun');
+    const clouds = document.querySelectorAll('.cloud-entity');
+
+    if (!sun) {
+        setPhotosynthesisState(false);
+        requestAnimationFrame(gameLoop);
+        return;
+    } else {
+        const sunPos = getEntityBaseCenter(sun);
+        const plantPos = getPlantTarget();
+
+        let isBlocked = false;
+
+        clouds.forEach(cloud => {
+            const marginX = 16;
+            const marginY = 20;
+            if (lineIntersectsRect(
+                sunPos.x, sunPos.y, plantPos.x, plantPos.y,
+                cloud.offsetLeft + marginX, cloud.offsetTop + marginY,
+                cloud.offsetWidth - (marginX * 2), cloud.offsetHeight - (marginY * 2)
+            )) {
+                isBlocked = true;
+            }
+        });
+
+        if (!isBlocked) {
+            const pulse = Math.sin(Date.now() / 220) * 0.12 + 0.68;
+            const beamGrad = ctx.createLinearGradient(sunPos.x, sunPos.y, plantPos.x, plantPos.y);
+            beamGrad.addColorStop(0, `rgba(255, 245, 157, ${pulse})`);
+            beamGrad.addColorStop(0.6, `rgba(255, 224, 130, ${pulse * 0.65})`);
+            beamGrad.addColorStop(1, `rgba(255, 245, 157, ${pulse * 0.35})`);
+
+            ctx.beginPath();
+            ctx.moveTo(sunPos.x, sunPos.y);
+            ctx.lineTo(plantPos.x, plantPos.y);
+            ctx.strokeStyle = beamGrad;
+            ctx.lineWidth = 34;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(sunPos.x, sunPos.y);
+            ctx.lineTo(plantPos.x, plantPos.y);
+            ctx.strokeStyle = `rgba(255, 253, 231, ${pulse * 0.85})`;
+            ctx.lineWidth = 12;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+
+            setPhotosynthesisState(true);
+        } else {
+            setPhotosynthesisState(false);
+        }
+
+        requestAnimationFrame(gameLoop);
+    }
+}
+
+function setChatLocked(locked) {
+    chatPanel.classList.toggle('locked', locked);
+    chatInput.disabled = locked;
+    chatSend.disabled = locked;
+    chatInput.placeholder = locked ? 'Cloud is blocking the sun...' : 'oxygen, glucose...';
+    if (locked) {
+        chatInput.blur();
+    } else if (!isZoomed && (document.activeElement === document.body || document.activeElement === null)) {
+        // give typing focus back as soon as the sun is unblocked
+        chatInput.focus();
+    }
+}
+
+function setPhotosynthesisState(active) {
+    if (isPhotosynthesizing === active) {
+        return;
+    }
+    isPhotosynthesizing = active;
+    plant.classList.toggle('plant-shadowed', !active);
+    setChatLocked(!active);
+    if (active) {
+        logTerminal('[PHYSICS] Line of sight unblocked. Photosynthesis ACTIVE.', 'sys');
+    } else {
+        logTerminal('[PHYSICS] Obstruction detected. Photosynthesis PAUSED.', 'warn');
+    }
+}
+
+setInterval(() => {
+    if (isPhotosynthesizing && !isZoomed) {
+        spawnParticle();
+    }
+}, 620);
+
+function spawnParticle() {
+    const p = document.createElement('div');
+    p.className = 'orb-particle';
+
+    if (discoveredProducts.length > 0) {
+        const key = discoveredProducts[orbCycleIndex % discoveredProducts.length];
+        orbCycleIndex += 1;
+        const item = productState[key];
+        p.innerHTML = `<span class="orb-core ${item.orbClass}"></span><span class="orb-tag">${item.title}</span>`;
+    } else {
+        p.innerHTML = '<span class="orb-core"></span><span class="orb-tag">Energy</span>';
+    }
+
+    const startX = plant.offsetLeft + (Math.random() * (plant.offsetWidth - 70));
+    const startY = plant.offsetTop + 42;
+
+    p.style.left = `${startX}px`;
+    p.style.top = `${startY}px`;
+
+    particleLayer.appendChild(p);
+
+    setTimeout(() => {
+        if (p.parentElement) {
+            p.remove();
+        }
+    }, 3000);
+}
+
+function addChatMessage(text, sender) {
+    const msg = document.createElement('div');
+    msg.className = `chat-msg ${sender}`;
+    msg.innerText = text;
+    chatMessages.appendChild(msg);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function updateFloatingIndicatorsAndBoard() {
+    const count = discoveredProducts.length;
+    chatCountBadge.innerText = `${count}/3`;
+    progressLabel.innerText = `${count} / 3`;
+
+    for (let i = 0; i < 3; i++) {
+        const pill = document.getElementById(`slot-pill-${i}`);
+        if (i < count) {
+            const item = productState[discoveredProducts[i]];
+            pill.classList.add('unlocked');
+            pill.innerHTML = `<span class="pill-dot"></span><span>${i + 1}. ${item.title}</span>`;
+        } else {
+            pill.classList.remove('unlocked');
+            pill.innerHTML = `<span class="pill-dot"></span><span>${i + 1}. ???</span>`;
+        }
+    }
+
+    if (count === 0) {
+        exchangeList.innerHTML = '<div class="exchange-item">Type what a plant produces during photosynthesis in the chatbox on the right.</div>';
+    } else {
+        exchangeList.innerHTML = '';
+        discoveredProducts.forEach(key => {
+            const item = productState[key];
+            const row = document.createElement('div');
+            row.className = 'exchange-item';
+            if (item.exchangeFilled) {
+                row.innerHTML = `Plant produces <strong>${item.title}</strong> in exchange for <span class="exchange-filled">${item.exchangeLabel}</span>`;
+            } else {
+                row.innerHTML = `Plant produces <strong>${item.title}</strong> in exchange for <span class="exchange-blank">______</span>`;
+            }
+            exchangeList.appendChild(row);
+        });
+    }
+
+    if (count >= 3) {
+        replayFullBtn.classList.add('visible');
+    }
+}
+
+/* ---------- Pausable cinematic timeline ---------- */
+
+function setCinePaused(paused) {
+    cinePaused = paused;
+    cinematicStage.classList.toggle('paused', paused);
+    cinePauseBtn.innerHTML = paused ? '&#9654; Resume' : '&#9208; Pause';
+}
+
+// Slow motion: scales the step timer AND every running CSS animation in the cinematic view
+function applyCineSpeed() {
+    cinematicStage.getAnimations({ subtree: true }).forEach(a => {
+        if (a.animationName) {
+            a.updatePlaybackRate(cineSpeed);
+        }
+    });
+    cineSpeedBtn.innerHTML = `Speed ${cineSpeed}&times;`;
+    cineSpeedBtn.classList.toggle('slow', cineSpeed < 1);
+}
+
+function cycleCineSpeed() {
+    const i = CINE_SPEEDS.indexOf(cineSpeed);
+    cineSpeed = CINE_SPEEDS[(i + 1) % CINE_SPEEDS.length];
+    applyCineSpeed();
+}
+
+cineSpeedBtn.addEventListener('click', cycleCineSpeed);
+
+function toggleCinePause() {
+    if (isZoomed) {
+        setCinePaused(!cinePaused);
+    }
+}
+
+function stopCineTimeline() {
+    if (cineRaf) {
+        cancelAnimationFrame(cineRaf);
+    }
+    cineRaf = null;
+    cineRun = null;
+}
+
+function cineTick(ts) {
+    if (!cineRun) {
+        cineRaf = null;
+        return;
+    }
+    const dt = Math.max(0, Math.min(ts - cineLastTs, 100)) * cineSpeed;
+    cineLastTs = ts;
+
+    if (!cinePaused) {
+        cineRun.elapsed += dt;
+        const seg = cineRun.segments[cineRun.index];
+        cineProgressBar.style.width = `${Math.min(cineRun.elapsed / seg.duration, 1) * 100}%`;
+
+        if (cineRun.elapsed >= seg.duration) {
+            cineRun.index += 1;
+            cineRun.elapsed = 0;
+            if (cineRun.index >= cineRun.segments.length) {
+                const done = cineRun.onFinish;
+                cineRun = null;
+                cineRaf = null;
+                done();
+                return;
+            }
+            cineProgressBar.style.width = '0%';
+            cineRun.segments[cineRun.index].start();
+        }
+    }
+    cineRaf = requestAnimationFrame(cineTick);
+}
+
+function startCineTimeline(segments, onFinish) {
+    stopCineTimeline();
+    cineRun = { segments, index: 0, elapsed: 0, onFinish };
+    cineProgressBar.style.width = '0%';
+    segments[0].start();
+    cineLastTs = performance.now();
+    cineRaf = requestAnimationFrame(cineTick);
+}
+
+function clearAllAnimationTimers() {
+    stopCineTimeline();
+}
+
+cinePauseBtn.addEventListener('click', toggleCinePause);
+
+function setCinematicHighlights(config) {
+    cineSunLayer.classList.toggle('cine-dim', !config.sunlight);
+    cineRootsLayer.classList.toggle('cine-dim', !config.roots);
+    cineXylemLayer.classList.toggle('cine-dim', !config.xylem);
+    cinePhloemLayer.classList.toggle('cine-dim', !config.phloem);
+    cineOxygenLayer.classList.toggle('cine-dim', !config.oxygen);
+    cineVaporLayer.classList.toggle('cine-dim', !config.vapor);
+    cineMicroLayer.classList.toggle('cine-dim', !config.micro);
+    cineCo2Unit.style.opacity = config.co2 ? '1' : '0.16';
+
+    hlSunlight.classList.toggle('active', Boolean(config.boxSunlight));
+    hlRoots.classList.toggle('active', Boolean(config.boxRoots));
+    hlCo2.classList.toggle('active', Boolean(config.boxCo2));
+    hlReaction.classList.toggle('active', Boolean(config.boxReaction));
+    hlOxygen.classList.toggle('active', Boolean(config.boxOxygen));
+    hlGlucose.classList.toggle('active', Boolean(config.boxGlucose));
+    hlVapor.classList.toggle('active', Boolean(config.boxVapor));
+}
+
+function enterCinematicZoom() {
+    const scale = 2.05;
+    const vpCenterX = window.innerWidth * 0.5;
+    const vpCenterY = window.innerHeight * 0.5;
+    const plantCenterX = plant.offsetLeft + (plant.offsetWidth * 0.5);
+    const plantCenterY = plant.offsetTop + (plant.offsetHeight * 0.5);
+
+    const tx = vpCenterX - (vpCenterX + (plantCenterX - vpCenterX) * scale);
+    const ty = vpCenterY - (vpCenterY + (plantCenterY - vpCenterY) * scale);
+
+    cameraRig.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    world.classList.add('cinematic-active');
+    applyCineSpeed();
+    isZoomed = true;
+}
+
+function exitCinematicZoom() {
+    clearAllAnimationTimers();
+    setCinePaused(false);
+    world.classList.remove('cinematic-active');
+    cameraRig.style.transform = 'translate(0px, 0px) scale(1)';
+    cineStageDots.classList.remove('visible');
+    isZoomed = false;
+}
+
+cineExitBtn.addEventListener('click', exitCinematicZoom);
+
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isZoomed) {
+        exitCinematicZoom();
+    } else if (e.code === 'Space' && isZoomed && e.target.tagName !== 'INPUT') {
+        e.preventDefault();
+        toggleCinePause();
+    } else if (e.key.toLowerCase() === 's' && isZoomed && e.target.tagName !== 'INPUT') {
+        cycleCineSpeed();
+    } else if (e.key === '`' || e.key === '~') {
+        e.preventDefault();
+        toggleTerminal();
+    }
+});
+
+function triggerDiscoveryCinematic(focusMode, tagText, headerText, bodyHtml, equationText, shouldRunFullAfter) {
+    clearAllAnimationTimers();
+    setCinePaused(false);
+    cineStageDots.classList.remove('visible');
+    enterCinematicZoom();
+
+    if (focusMode === 'oxygen') {
+        const hasCo2 = productState.oxygen.exchangeFilled;
+        setCinematicHighlights({ sunlight: true, roots: false, xylem: false, phloem: false, oxygen: true, vapor: false, micro: true, co2: hasCo2, boxOxygen: true, boxCo2: hasCo2 });
+    } else if (focusMode === 'co2') {
+        setCinematicHighlights({ sunlight: true, roots: false, xylem: false, phloem: false, oxygen: true, vapor: false, micro: true, co2: true, boxCo2: true, boxOxygen: true });
+    } else if (focusMode === 'glucose') {
+        const hasSun = productState.glucose.exchangeFilled;
+        setCinematicHighlights({ sunlight: hasSun, roots: false, xylem: false, phloem: true, oxygen: false, vapor: false, micro: true, co2: false, boxGlucose: true, boxSunlight: hasSun });
+    } else if (focusMode === 'sunlight') {
+        setCinematicHighlights({ sunlight: true, roots: false, xylem: false, phloem: true, oxygen: false, vapor: false, micro: true, co2: false, boxSunlight: true, boxGlucose: true });
+    } else if (focusMode === 'water') {
+        const hasRoots = productState.water.exchangeFilled;
+        setCinematicHighlights({ sunlight: false, roots: hasRoots, xylem: hasRoots, phloem: false, oxygen: false, vapor: true, micro: true, co2: false, boxVapor: true, boxRoots: hasRoots });
+    } else if (focusMode === 'roots') {
+        setCinematicHighlights({ sunlight: false, roots: true, xylem: true, phloem: false, oxygen: false, vapor: true, micro: false, co2: false, boxRoots: true, boxVapor: true });
+    }
+
+    cineHudTag.innerText = tagText;
+    cineHudHeader.innerText = headerText;
+    cineHudText.innerHTML = bodyHtml;
+    cineHudEquation.innerText = equationText;
+
+    const holdDuration = shouldRunFullAfter ? 9500 : 10500;
+    startCineTimeline([{ duration: holdDuration, start: () => {} }], () => {
+        if (shouldRunFullAfter && !fullAnimPlayed) {
+            fullAnimPlayed = true;
+            runFullPhotosynthesisAnimation(0);
+        } else {
+            exitCinematicZoom();
+        }
+    });
+}
+
+const FULL_ANIM_STAGES = [
+    {
+        tag: 'Step 1 of 5 • Solar Absorption',
+        header: '1. Chlorophyll Captures Solar Light Photons',
+        text: 'Sunbeams strike the green leaves. Inside the Chloroplast, stacked Chlorophyll grana absorb light energy to power the chemical reaction.',
+        equation: '6CO₂ + 6H₂O + [Light Energy] ➔ C₆H₁₂O₆ + 6O₂',
+        highlights: { sunlight: true, roots: false, xylem: false, phloem: false, oxygen: false, vapor: false, micro: true, co2: false, boxSunlight: true }
+    },
+    {
+        tag: 'Step 2 of 5 • Root & Xylem Transport',
+        header: '2. Roots Drink Soil Water & Pump It Up Xylem',
+        text: 'Underground root hairs absorb liquid Water (H₂O) from the soil. The blue Xylem channel transports water straight up the stem into the leaves.',
+        equation: '6CO₂ + [6H₂O] + Light Energy ➔ C₆H₁₂O₆ + 6O₂',
+        highlights: { sunlight: false, roots: true, xylem: true, phloem: false, oxygen: false, vapor: false, micro: false, co2: false, boxRoots: true }
+    },
+    {
+        tag: 'Step 3 of 5 • Gas Intake',
+        header: '3. Stomata Pores Inhale Carbon Dioxide (CO₂)',
+        text: 'Guard cells on the leaf underside open the Stomata valve, drawing Carbon Dioxide (CO₂) gas from the air into the Chloroplast.',
+        equation: '[6CO₂] + 6H₂O + Light Energy ➔ C₆H₁₂O₆ + 6O₂',
+        highlights: { sunlight: false, roots: false, xylem: false, phloem: false, oxygen: false, vapor: false, micro: true, co2: true, boxCo2: true }
+    },
+    {
+        tag: 'Step 4 of 5 • Chloroplast Synthesis',
+        header: '4. Chloroplast Combines Inputs Into Glucose & O₂',
+        text: 'Using trapped Light Energy, the Chloroplast rearranges Carbon Dioxide and Water molecules to build energy-rich Glucose sugar and Oxygen.',
+        equation: '6CO₂ + 6H₂O + Light ➔ [C₆H₁₂O₆ + 6O₂]',
+        highlights: { sunlight: true, roots: false, xylem: true, phloem: false, oxygen: false, vapor: false, micro: true, co2: true, boxReaction: true }
+    },
+    {
+        tag: 'Step 5 of 5 • Complete Cycle',
+        header: '5. Glucose Feeds Plant & Oxygen Exits to Air',
+        text: 'Amber Phloem vessels distribute Glucose sugar throughout the plant while Oxygen (O₂) and Water Vapor exit through the leaves into the atmosphere.',
+        equation: 'Complete Cycle: 6CO₂ + 6H₂O + Light ➔ C₆H₁₂O₆ + 6O₂',
+        highlights: { sunlight: true, roots: true, xylem: true, phloem: true, oxygen: true, vapor: true, micro: true, co2: true, boxOxygen: true, boxGlucose: true }
+    }
+];
+
+function applyFullStage(stageIndex) {
+    const step = FULL_ANIM_STAGES[stageIndex];
+
+    cineHudTag.innerText = step.tag;
+    cineHudHeader.innerText = step.header;
+    cineHudText.innerText = step.text;
+    cineHudEquation.innerText = step.equation;
+    setCinematicHighlights(step.highlights);
+
+    document.querySelectorAll('.stage-dot-btn').forEach((btn, idx) => {
+        btn.classList.toggle('active', idx === stageIndex);
+    });
+}
+
+function runFullPhotosynthesisAnimation(startIndex) {
+    const initialIdx = typeof startIndex === 'number' ? startIndex : 0;
+    clearAllAnimationTimers();
+    enterCinematicZoom();
+    cineStageDots.classList.add('visible');
+
+    const segments = [];
+    for (let i = initialIdx; i < FULL_ANIM_STAGES.length; i++) {
+        segments.push({ duration: 8500, start: () => applyFullStage(i) });
+    }
+
+    startCineTimeline(segments, () => {
+        exitCinematicZoom();
+        addChatMessage('Full photosynthesis cycle complete. Use "Replay Full Photosynthesis Cycle" anytime to inspect again.', 'bot');
+    });
+}
+
+document.querySelectorAll('.stage-dot-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const idx = parseInt(btn.getAttribute('data-step'), 10);
+        runFullPhotosynthesisAnimation(idx);
+    });
+});
+
+replayFullBtn.addEventListener('click', () => {
+    runFullPhotosynthesisAnimation(0);
+});
+
+function unlockProduct(key) {
+    const item = productState[key];
+    if (!discoveredProducts.includes(key) && discoveredProducts.length < 3) {
+        discoveredProducts.push(key);
+        if (key === 'oxygen' && pendingInputs.co2) {
+            item.exchangeFilled = true;
+        } else if (key === 'glucose' && pendingInputs.sunlight) {
+            item.exchangeFilled = true;
+        } else if (key === 'water' && pendingInputs.roots) {
+            item.exchangeFilled = true;
+        }
+
+        updateFloatingIndicatorsAndBoard();
+        const isThirdComplete = discoveredProducts.length === 3;
+        const blankText = item.exchangeFilled ? `<strong>${item.exchangeLabel}</strong>` : '<u>______</u>';
+
+        addChatMessage(
+            item.exchangeFilled
+                ? `${item.title} unlocked! Plant produces ${item.title} in exchange for ${item.exchangeLabel}.`
+                : `${item.title} unlocked! Plant produces ${item.title} in exchange for ______. (${item.hint})`,
+            'bot'
+        );
+
+        triggerDiscoveryCinematic(
+            key,
+            `Discovery ${discoveredProducts.length} of 3`,
+            `${item.title} Produced`,
+            `Plant produces <strong>${item.title}</strong> in exchange for ${blankText}.`,
+            item.exchangeFilled ? 'Exchange pair verified.' : `Hint: ${item.hint}`,
+            isThirdComplete
+        );
+    } else if (discoveredProducts.includes(key)) {
+        const blankText = item.exchangeFilled ? `<strong>${item.exchangeLabel}</strong>` : '<u>______</u>';
+        addChatMessage(`${item.title} is already recorded. Opening diagram view.`, 'bot');
+        triggerDiscoveryCinematic(
+            key,
+            `Review • ${item.title}`,
+            `${item.title} Produced`,
+            `Plant produces <strong>${item.title}</strong> in exchange for ${blankText}.`,
+            item.exchangeFilled ? 'Exchange pair verified.' : `Hint: ${item.hint}`,
+            false
+        );
+    }
+}
+
+function fillExchangeBlank(productKey, inputFlagKey, userLabel) {
+    const item = productState[productKey];
+    pendingInputs[inputFlagKey] = true;
+
+    if (discoveredProducts.includes(productKey)) {
+        item.exchangeFilled = true;
+        updateFloatingIndicatorsAndBoard();
+        addChatMessage(`Verified: Plant produces ${item.title} in exchange for ${item.exchangeLabel}.`, 'bot');
+        triggerDiscoveryCinematic(
+            inputFlagKey === 'co2' ? 'co2' : (inputFlagKey === 'sunlight' ? 'sunlight' : 'roots'),
+            'Exchange Pair Verified',
+            `${item.title} ⇄ ${item.exchangeLabel}`,
+            `Plant produces <strong>${item.title}</strong> in exchange for <strong>${item.exchangeLabel}</strong>.`,
+            'Both sides of the exchange equation are complete.',
+            false
+        );
+    } else {
+        addChatMessage(`${userLabel} is absorbed by the plant. Now enter the output the plant produces in exchange.`, 'bot');
+    }
+}
+
+function processStudentInput(rawText) {
+    const clean = rawText.trim().toLowerCase()
+        .replace(/[\u2080-\u2089]/g, d => String(d.charCodeAt(0) - 0x2080))
+        .replace(/[^a-z0-9\s]/g, '')
+        .replace(/\s+/g, ' ');
+
+    if (!clean) {
+        return;
+    } else if (
+        clean.includes('oxegyn') || clean.includes('oxygen') || clean.includes('oxigen') || clean.includes('oxygn') || clean === 'o2'
+    ) {
+        unlockProduct('oxygen');
+    } else if (
+        clean.includes('carbon dioxide') || clean.includes('carbondioxide') || clean.includes('carbon') || clean === 'co2' || clean === 'co 2'
+    ) {
+        fillExchangeBlank('oxygen', 'co2', 'Carbon Dioxide (CO₂)');
+    } else if (
+        clean.includes('glucose') || clean.includes('sugar') || clean.includes('carbohydrate') || clean === 'carbs' || clean === 'carb' || clean.includes('food') || clean.includes('starch') || clean === 'c6h12o6'
+    ) {
+        unlockProduct('glucose');
+    } else if (
+        clean.includes('water vapor') || clean.includes('water vapour') || clean.includes('transpiration') || clean === 'water' || clean === 'h2o' || clean.includes('atp') || clean === 'energy'
+    ) {
+        if (clean.includes('atp') || clean === 'energy') {
+            productState.water.title = 'Chemical Energy (ATP)';
+        }
+        unlockProduct('water');
+    } else if (
+        clean.includes('carbon dioxide') || clean.includes('carbondioxide') || clean.includes('carbon') || clean === 'co2'
+    ) {
+        fillExchangeBlank('oxygen', 'co2', 'Carbon Dioxide (CO₂)');
+    } else if (
+        clean.includes('sunlight') || clean.includes('sun light') || clean.includes('light') || clean.includes('solar') || clean === 'sun'
+    ) {
+        fillExchangeBlank('glucose', 'sunlight', 'Sunlight Energy');
+    } else if (
+        clean.includes('root') || clean.includes('soil') || clean.includes('ground') || clean.includes('mineral')
+    ) {
+        fillExchangeBlank('water', 'roots', 'Soil Water (via Roots)');
+    } else if (clean.includes('full') || clean.includes('photosynthesis')) {
+        if (discoveredProducts.length >= 3) {
+            runFullPhotosynthesisAnimation(0);
+        } else {
+            addChatMessage(`Find all 3 photosynthesis outputs first (${discoveredProducts.length}/3 found) to unlock the full cycle.`, 'bot');
+        }
+    } else {
+        addChatMessage('Enter a photosynthesis output (oxygen, glucose, water vapor) or an absorbed input (carbon dioxide, sunlight, roots).', 'bot');
+    }
+}
+
+chatForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    // Typing is locked while a cloud blocks the sun
+    if (isPhotosynthesizing !== true) {
+        return;
+    }
+    const val = chatInput.value.trim();
+    if (!val) {
+        return;
+    } else {
+        addChatMessage(val, 'user');
+        chatInput.value = '';
+        processStudentInput(val);
+    }
+});
+
+const debugCmd = document.getElementById('debug-cmd');
+const cmdLog = document.getElementById('cmd-log');
+const cmdInput = document.getElementById('cmd-input');
+const cmdBody = document.getElementById('cmd-body');
+const secretBtn = document.getElementById('secret-btn');
+const cmdToggle = document.getElementById('cmd-toggle');
+
+function logTerminal(msg, type = 'sys') {
+    const line = document.createElement('div');
+    line.className = `log-line ${type}`;
+    const time = new Date().toLocaleTimeString('en-US', { hour12: false, fractionalSecondDigits: 2 });
+    line.innerText = `[${time}] ${msg}`;
+    cmdLog.appendChild(line);
+
+    cmdBody.scrollTop = cmdBody.scrollHeight;
+
+    if (cmdLog.childElementCount > 50) {
+        cmdLog.removeChild(cmdLog.firstChild);
+    }
+}
+
+function toggleTerminal() {
+    debugCmd.classList.toggle('visible');
+    if (debugCmd.classList.contains('visible')) {
+        cmdInput.focus();
+    }
+}
+
+secretBtn.addEventListener('click', toggleTerminal);
+cmdToggle.addEventListener('click', toggleTerminal);
+
+cmdInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+        const val = cmdInput.value.trim();
+        cmdInput.value = '';
+        if (val) {
+            logTerminal(`SYS> ${val}`, 'user');
+            executeCommand(val);
+        }
+    }
+});
+
+function executeCommand(cmd) {
+    if (cmd === '//clear_clouds_async1') {
+        document.querySelectorAll('.cloud-entity').forEach(el => el.remove());
+        logTerminal('Clouds cleared successfully.', 'sys');
+    } else if (cmd === '//summon_cloud_entity1') {
+        const cloud = document.createElement('div');
+        cloud.className = 'draggable cloud-entity';
+        cloud.innerHTML = CLOUD_SVG_MARKUP;
+        cloud.style.left = `${Math.random() * 60 + 10}vw`;
+        cloud.style.top = `${Math.random() * 30 + 5}vh`;
+        entitiesLayer.appendChild(cloud);
+        initDraggable(cloud);
+        logTerminal('New cloud entity spawned.', 'sys');
+    } else if (cmd === '//summon_sun_entity_1') {
+        const existingSun = document.getElementById('sun');
+        if (existingSun) {
+            existingSun.remove();
+        }
+
+        const sun = document.createElement('div');
+        sun.id = 'sun';
+        sun.className = 'draggable sun-entity';
+        sun.innerHTML = SUN_SVG_MARKUP;
+        sun.style.left = '14vw';
+        sun.style.top = '10vh';
+        entitiesLayer.appendChild(sun);
+        initDraggable(sun);
+        logTerminal('Sun entity summoned/reset.', 'sys');
+    } else if (cmd === '//reveal_all' || cmd === '//reveal') {
+        const allKeys = ['oxygen', 'glucose', 'water'];
+        allKeys.forEach(k => {
+            if (!discoveredProducts.includes(k)) {
+                discoveredProducts.push(k);
+            }
+            productState[k].exchangeFilled = true;
+        });
+        pendingInputs.co2 = true;
+        pendingInputs.sunlight = true;
+        pendingInputs.roots = true;
+        updateFloatingIndicatorsAndBoard();
+        addChatMessage('DEBUG OVERRIDE: All 3 outputs and exchange pairs revealed.', 'bot');
+        logTerminal('All 3 products and exchange pairs revealed.', 'sys');
+    } else if (cmd === '//reset') {
+        document.querySelectorAll('.cloud-entity').forEach(el => el.remove());
+        const eSun = document.getElementById('sun');
+        if (eSun) {
+            eSun.remove();
+        }
+
+        executeCommand('//summon_sun_entity_1');
+        executeCommand('//summon_cloud_entity1');
+        placeCloudBlockingSun(document.querySelector('.cloud-entity'));
+        executeCommand('//summon_cloud_entity1');
+        const safeCloud = document.querySelectorAll('.cloud-entity')[1];
+        safeCloud.style.left = '62vw';
+        safeCloud.style.top = '12vh';
+        exitCinematicZoom();
+        logTerminal('Environment reset to factory defaults.', 'sys');
+    } else {
+        logTerminal('ERR: Unknown command. Allowed: //clear_clouds_async1, //summon_cloud_entity1, //summon_sun_entity_1, //reveal_all, //reset', 'warn');
+    }
+}
+
+logTerminal('SYS BOOT v2.7... OK', 'sys');
+logTerminal('Commands: //reveal_all, //clear_clouds_async1, //reset', 'sys');
+logTerminal('Listening for interactions.', 'sys');
+
+// Boot state: a cloud sits right in front of the sun, so typing starts locked
+placeCloudBlockingSun(document.getElementById('cloud-1'));
+addChatMessage('A cloud is blocking the sun! Drag it away to unlock typing.', 'bot');
+
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
